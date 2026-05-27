@@ -1,5 +1,7 @@
 # SMB File Audit Monitor
 
+![Status](https://img.shields.io/badge/Status-Real%20Running%20Code-green) ![Status](https://img.shields.io/badge/Status-Work%20In%20Progress-yellow)
+
 > Real-time Active Directory file auditing with ML-driven anomaly detection, a SignalR-powered web console, and a native iPad companion.
 
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)
