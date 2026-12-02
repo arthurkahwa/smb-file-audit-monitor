@@ -1,0 +1,19 @@
+/* Ereignisprotokoll (Issue #26): nur Ergänzungen zu theme.css, ausschließlich über dessen Variablen. */
+.ev-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin-bottom:14px}
+.ev-filters .fld{display:flex;flex-direction:column;gap:4px;min-width:130px}
+.ev-filters .fld.act{flex-direction:row;gap:8px;min-width:0}
+.ev-filters label{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.ev-filters select,.ev-filters input[type=text],.ev-filters input[type=datetime-local]{
+  height:34px;padding:0 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font:inherit;font-size:12.5px}
+.ev-filters select:focus-visible,.ev-filters input:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.ev-error{margin-bottom:12px;padding:10px 14px;border-radius:8px;color:var(--err);background:var(--err-bg);font-size:13px}
+.ev-error[hidden],.ev-empty[hidden],.detail[hidden]{display:none}
+.ev-empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+tbody tr.row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.live[data-state=open] .dot{background:var(--accent)}
+.live[data-state=reconnecting] .dot,.live[data-state=connecting] .dot{background:var(--warn);animation:none}
+.live[data-state=closed] .dot{background:var(--err);animation:none}
+.badge.b-neutral{color:var(--muted);background:var(--surface-2)} .badge.b-neutral .bd{background:var(--muted)}
+.c-sub{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.tfoot .ctrl[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){tr.row.is-new{animation:none}}

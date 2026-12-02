@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- Testprojekte: Unterstriche in Testnamen sind Konvention (CA1707) -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <!-- JUnit-Logger für die Testberichte der GitLab-CI (.gitlab-ci.yml) -->
+  <ItemGroup>
+    <PackageReference Include="JunitXml.TestLogger" Version="8.0.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project>
+  <!-- Gemeinsame Build-Einstellungen für alle Projekte unter src/ -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- CA1711/CA1716: Namen „AccessMaskFlags“ und „Shared“ sind von der Spec vorgegeben -->
+    <NoWarn>$(NoWarn);CA1711;CA1716</NoWarn>
+  </PropertyGroup>
+</Project>

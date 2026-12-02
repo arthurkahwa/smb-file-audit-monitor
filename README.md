@@ -4,15 +4,14 @@
 
 > Real-time Active Directory file auditing with ML-driven anomaly detection, a SignalR-powered web console, and a native iPad companion.
 
-![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)
-![C# 12](https://img.shields.io/badge/C%23-12-239120?logo=csharp&logoColor=white)
+![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
+![C# 14](https://img.shields.io/badge/C%23-14-239120?logo=csharp&logoColor=white)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-iPadOS%2017%2B-007AFF?logo=apple&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
 ![ML.NET](https://img.shields.io/badge/ML.NET-Anomaly%20%7C%20Risk%20%7C%20Forecast-8A2BE2)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20Server%20%7C%20iPadOS-2F2F2F)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Status](https://img.shields.io/badge/Status-Planned-yellow)
 
 ---
 

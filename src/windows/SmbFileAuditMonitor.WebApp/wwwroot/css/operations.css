@@ -1,0 +1,19 @@
+/* Betriebsseite (Issue #30): nur Ergänzungen zu theme.css/security.css, ausschließlich über deren Variablen. */
+.ops-filter{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:13px;color:var(--muted)}
+.ops-pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:10px 16px}
+.ops-pager .ctrl:disabled,.ops-act .ctrl:disabled{opacity:.55;cursor:not-allowed}
+.ops-act{display:flex;gap:6px}
+.ops-act .ctrl{height:28px;font-size:12px}
+.ops-danger{color:var(--err)}
+.ops-danger:hover{border-color:var(--err)}
+#discardDialog{border:1px solid var(--border);border-radius:12px;background:var(--elev);color:var(--text);
+  padding:18px;max-width:min(480px,calc(100vw - 32px));box-shadow:var(--shadow)}
+#discardDialog::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent)}
+#discardDialog h3{margin:0 0 6px;font-size:15px}
+#discardDialog label{display:block;margin:12px 0 6px;font-size:12.5px;color:var(--muted)}
+#discardDialog textarea{width:100%;box-sizing:border-box;background:var(--surface-2);color:var(--text);
+  border:1px solid var(--border);border-radius:8px;padding:8px;font:inherit}
+#discardDialog textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ops-dialog-act{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+tbody tr.warn td.st{color:var(--warn)}
+tbody tr.fail td.st{color:var(--err)}

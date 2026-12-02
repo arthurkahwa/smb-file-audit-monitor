@@ -1,0 +1,62 @@
+# Successful login scenarios
+# Run: maestro test .maestro/login-success.yaml
+appId: local.lab.KerberosLogin
+name: Kerberos login success scenarios
+tags:
+  - realm
+  - success
+---
+- runScript: credentials.js
+
+- launchApp:
+    clearState: true
+    stopApp: true
+
+# Test 1: Basic successful login
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: principal
+    timeout: 20000
+- assertVisible: Ticket-Granting Ticket
+- assertVisible: ${output.krb.user + '@' + output.krb.realm.toUpperCase()}
+
+# Test 2: Login with username and domain containing spaces (should be trimmed)
+- tapOn:
+    id: signOut
+
+- tapOn:
+    id: username
+- inputText: "  ${output.krb.user}  "
+
+- tapOn:
+    id: domain
+- inputText: "  ${output.krb.realm}  "
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: principal
+    timeout: 20000
+- assertVisible: Ticket-Granting Ticket
+- assertVisible: ${output.krb.user + '@' + output.krb.realm.toUpperCase()}

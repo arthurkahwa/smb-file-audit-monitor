@@ -1,0 +1,255 @@
+@page
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Nav"] = "dashboard";
+}
+@using SmbFileAuditMonitor.WebApp.Events
+
+<div class="page-head">
+  <h2>Dashboard</h2>
+  <div class="ph-spacer"></div>
+  <span class="live"><span class="dot"></span> LIVE</span>
+</div>
+
+<div class="stats">
+  <div class="stat total"><div class="k">Ereignisse heute</div><div class="v" id="todayCount">—</div></div>
+  <div class="stat warn"><div class="k">Verdächtig</div><div class="v" id="suspiciousCount">—</div></div>
+  <div class="stat error"><div class="k">Hohes Risiko</div><div class="v" id="highRiskCount">—</div></div>
+  <div class="stat info"><div class="k">Server online</div><div class="v" id="serversOnline">—</div></div>
+</div>
+
+<div class="breakdown" id="actionBreakdown" aria-label="Aktionen" hidden>
+  <span class="badge b-Create" hidden><span class="bd"></span>Create</span>
+  <span class="badge b-Update" hidden><span class="bd"></span>Update</span>
+  <span class="badge b-Delete" hidden><span class="bd"></span>Delete</span>
+  <span class="badge b-Rename" hidden><span class="bd"></span>Rename</span>
+</div>
+<div class="breakdown" id="riskBreakdown" aria-label="Risikostufen" hidden>
+  <span class="badge b-Low" hidden><span class="bd"></span>Low</span>
+  <span class="badge b-Medium" hidden><span class="bd"></span>Medium</span>
+  <span class="badge b-High" hidden><span class="bd"></span>High</span>
+  <span class="badge b-Critical" hidden><span class="bd"></span>Critical</span>
+</div>
+
+<div class="panel"><table><tbody><tr class="row lvl-High" hidden><td class="c-time">—</td></tr></tbody></table></div>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;margin-bottom:14px">
+  <div class="panel"><div class="ph">Aufteilung nach Aktion</div>
+    <canvas id="actionChart" height="220"></canvas></div>
+  <div class="panel"><div class="ph">Risikostufen</div>
+    <canvas id="riskChart" height="220"></canvas></div>
+</div>
+
+<div class="panel">
+  <div class="ph">Live-Ereignisse</div>
+  <table>
+    <colgroup><col style="width:96px"><col style="width:120px"><col><col style="width:120px"><col style="width:104px"><col style="width:72px"></colgroup>
+    <thead><tr>
+      <th scope="col">Zeit</th><th scope="col">Aktion</th><th scope="col">Dateipfad</th><th scope="col">Benutzer</th><th scope="col">Risiko</th><th scope="col" style="text-align:right">Score</th>
+    </tr></thead>
+    <tbody id="liveEvents"></tbody>
+  </table>
+  <div class="tfoot"><span id="eventCountLabel">Keine Ereignisse</span><span id="feedStatus">Verbinde…</span></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"
+        integrity="sha512-smgrSih+4oMaxRthGUEHnhS71/1CpSsSJVZcMqho1dUZH/om2f5Sg+AETod0Etr1W3/lUeZypy7qNhPEqE7jaj6A=="
+        crossorigin="anonymous"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Farbpalette aus theme.css ---------- */
+  const COLORS = {
+    teal:  "rgba(45,212,191,.85)",
+    sky:   "rgba(76,183,232,.85)",
+    red:   "rgba(248,113,113,.85)",
+    amber: "rgba(245,185,74,.85)",
+    slate: "rgba(128,146,160,.85)",
+    bg:    "#0a0f14",
+    text:  "#e2ecf2"
+  };
+
+  /* ---------- Status-HTML-Hilfen ---------- */
+  function badge(action) {
+    return '<span class="badge b-' + action + '"><span class="bd"></span>' + action + '</span>';
+  }
+  function riskBadge(level) {
+    if (!level) return '<span class="badge b-Low"><span class="bd"></span>Low</span>';
+    return '<span class="badge b-' + level + '"><span class="bd"></span>' + level + '</span>';
+  }
+
+  /* ---------- Stat-Zahlen ---------- */
+  async function fetchSummary() {
+    const res = await fetch("/api/ml/summary", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+
+    document.getElementById("todayCount").textContent = data.todayCount.toLocaleString("de-DE");
+    document.getElementById("suspiciousCount").textContent = data.suspiciousCount.toLocaleString("de-DE");
+    document.getElementById("highRiskCount").textContent = data.highRiskCount.toLocaleString("de-DE");
+    document.getElementById("serversOnline").textContent = data.serversOnline;
+
+    /* Aktions-Breakdown-Badges */
+    var ab = document.getElementById("actionBreakdown");
+    ab.innerHTML = "";
+    var actionColors = { Create: COLORS.teal, Update: COLORS.sky, Delete: COLORS.red, Rename: COLORS.amber };
+    var order = ["Create", "Update", "Delete", "Rename"];
+    order.forEach(function (a) {
+      if (data.byAction[a]) {
+        var span = document.createElement("span");
+        span.className = "badge b-" + a;
+        span.innerHTML = '<span class="bd"></span>' + a + ' <span class="n">' + data.byAction[a].toLocaleString("de-DE") + '</span>';
+        ab.appendChild(span);
+      }
+    });
+
+    /* Risiko-Breakdown-Badges */
+    var rb = document.getElementById("riskBreakdown");
+    rb.innerHTML = "";
+    var riskOrder = ["Low", "Medium", "High", "Critical"];
+    riskOrder.forEach(function (r) {
+      if (data.byRisk[r]) {
+        var span = document.createElement("span");
+        span.className = "badge b-" + r;
+        span.innerHTML = '<span class="bd"></span>' + r + ' <span class="n">' + data.byRisk[r].toLocaleString("de-DE") + '</span>';
+        rb.appendChild(span);
+      }
+    });
+
+    /* Charts */
+    buildActionChart(data.byAction, actionColors);
+    buildRiskChart(data.byRisk);
+    buildServerBar(data.byServer);
+  }
+
+  /* ---------- Chart.js: Balkendiagramm Aktionen ---------- */
+  function buildActionChart(byAction, colors) {
+    var labels = Object.keys(byAction);
+    var values = Object.values(byAction);
+    var bgColors = labels.map(function (l) { return colors[l] || COLORS.slate; });
+
+    new Chart(document.getElementById("actionChart"), {
+      type: "bar",
+      data: { labels: labels, datasets: [{ data: values, backgroundColor: bgColors, borderRadius: 4 }] },
+      options: barOptions("Ereignisse")
+    });
+  }
+
+  /* ---------- Chart.js: Tortendiagramm Risikostufen ---------- */
+  function buildRiskChart(byRisk) {
+    var labels = ["Low", "Medium", "High", "Critical"];
+    var data = labels.map(function (r) { return (byRisk[r] || 0); });
+    var bg = [COLORS.slate, COLORS.amber, COLORS.red, COLORS.red];
+
+    new Chart(document.getElementById("riskChart"), {
+      type: "pie",
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: bg, borderWidth: 0 }] },
+      options: { plugins: { legend: { labels: { color: COLORS.text, font: { size: 11 } } } } }
+    });
+  }
+
+  /* ---------- Chart.js: Balkendiagramm Server ---------- */
+  function buildServerBar(byServer) {
+    if (!byServer || byServer.length === 0) return;
+    var labels = byServer.map(function (s) { return s.name; });
+    var values = byServer.map(function (s) { return s.eventCount; });
+    new Chart(document.createElement("canvas"), { /* kein Canvas — nur für Summe */ });
+
+    /* Server-Zeilen ins Dashboard einfügen (falls erwünscht) */
+    var statusEl = document.getElementById("feedStatus");
+    if (statusEl) {
+      statusEl.textContent = labels.length + " Server";
+    }
+  }
+
+  function barOptions(yLabel) {
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: COLORS.text, font: { size: 11 } }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { color: COLORS.text }, grid: { color: "rgba(255,255,255,.05)" }, title: { display: true, text: yLabel, color: COLORS.text, font: { size: 10 } } }
+      }
+    };
+  }
+
+  /* ---------- SignalR Live-Feed ---------- */
+  async function connectHub() {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (res.status !== 200) return;
+
+      var transport = window.SignalR;
+      if (!transport) return;
+
+      var hubConnection = transport.newHubConnection("/hubs/audit", {
+        accessTokenFactory: function () {
+          /* Token aus sessionStorage oder Cookie lesen */
+          return getAuthToken();
+        }
+      });
+
+      hubConnection.on("ReceiveAuditEvent", function (event) {
+        addLiveRow(event);
+      });
+
+      await hubConnection.start();
+      document.getElementById("feedStatus").textContent = "Verbunden";
+    } catch (_) {
+      document.getElementById("feedStatus").textContent = "Hub-Fehler";
+    }
+  }
+
+  function getAuthToken() {
+    /* Cookie-Namen aus Auth-Implementation lesen */
+    var cookies = document.cookie.split(";");
+    for (var i = 0; i < cookies.length; i++) {
+      var c = cookies[i].trim();
+      if (c.indexOf("auth_token=") === 0) return c.substring("auth_token=".length);
+    }
+    return "";
+  }
+
+  /* ---------- Live-Tabelle ---------- */
+  function addLiveRow(evt) {
+    var tbody = document.getElementById("liveEvents");
+    var tr = document.createElement("tr");
+    tr.className = "row lvl-" + (evt.riskLevel || "Low") + " is-new";
+
+    var time = new Date(evt.timestamp).toLocaleTimeString("de-DE");
+    var path = escapeHtml(evt.filePath);
+    var score = evt.anomalyScore != null ? evt.anomalyScore.toFixed(2) : "—";
+
+    tr.innerHTML =
+      '<td class="c-time">' + time + '</td>' +
+      '<td>' + badge(evt.action) + '</td>' +
+      '<td class="c-path">' + path + '</td>' +
+      '<td class="c-user">' + (evt.subjectId != null ? evt.subjectId : "—") + '</td>' +
+      '<td>' + riskBadge(evt.riskLevel) + '</td>' +
+      '<td class="score r-' + (evt.riskLevel || "Low") + '">' + score + '</td>';
+
+    tbody.insertBefore(tr, tbody.firstChild);
+
+    /* Max. 100 Zeilen im DOM halten */
+    while (tbody.children.length > 100) tbody.removeChild(tbody.lastChild);
+
+    var count = document.getElementById("eventCountLabel");
+    if (count) count.textContent = tbody.children.length + " Ereignisse";
+  }
+
+  function escapeHtml(str) {
+    var div = document.createElement("div");
+    div.appendChild(document.createTextNode(str));
+    return div.innerHTML;
+  }
+
+  /* ---------- Start ---------- */
+  fetchSummary();
+  connectHub();
+
+  /* Alle 30 Sekunden Stat-Zahlen aktualisieren */
+  setInterval(fetchSummary, 30000);
+})();
+</script>

@@ -1,0 +1,23 @@
+/* Sicherheits- & Integritätsseite (Issue #28): nur Ergänzungen zu theme.css, ausschließlich über dessen Variablen. */
+.sec-body{padding:16px}
+.sec-gap{margin-top:16px}
+.sec-status{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding:12px 14px;border-radius:10px;
+  font-weight:650;color:var(--muted);background:var(--surface-2)}
+.sec-status .sec-ico{width:22px;height:22px;display:inline-flex}
+.sec-status .sec-ico svg{width:22px;height:22px}
+.sec-status[data-state=ok]{color:var(--accent);background:var(--accent-soft)}
+.sec-status[data-state=alert]{color:var(--err);background:var(--err-bg)}
+.sec-status[data-state=alert] .sec-ico{animation:pulse 1.8s ease-out infinite;border-radius:50%}
+.sec-act{margin-top:14px}
+.sec-verify{width:100%;justify-content:center;height:40px;font-weight:600}
+.sec-verify:disabled{opacity:.55;cursor:not-allowed}
+.sec-note{margin:14px 0 0;color:var(--muted);font-size:12.5px;line-height:1.55;max-width:80ch}
+.sec-alert{margin-bottom:14px;padding:14px 16px;border-radius:10px;border:1px solid var(--err);color:var(--err);
+  background:var(--err-bg);display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+.sec-alert[hidden]{display:none}
+.sec-alert strong{letter-spacing:.08em;font-family:var(--mono)}
+tbody tr.fail td{color:var(--err)}
+.ev-error{margin-bottom:12px;padding:10px 14px;border-radius:8px;color:var(--err);background:var(--err-bg);font-size:13px}
+.ev-error[hidden],.ev-empty[hidden]{display:none}
+.ev-empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+.sec-body .kv{margin-bottom:0}

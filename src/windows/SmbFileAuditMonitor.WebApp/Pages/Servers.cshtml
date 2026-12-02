@@ -1,0 +1,36 @@
+@page
+@{
+    ViewData["Title"] = "Server";
+    ViewData["Nav"] = "servers";
+}
+@* Serverübersicht (Issue #27): Daten kommen per REST (/api/servers, /api/shares).
+   Alle Werte werden im Skript ausschließlich per textContent geschrieben, nie als HTML. *@
+
+<link rel="stylesheet" href="~/css/servers.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Server</h2>
+  <div class="ph-spacer"></div>
+  <button type="button" class="ctrl" id="refreshBtn">Aktualisieren</button>
+</div>
+
+<div id="alertBanner" class="fleet-alert" role="alert" hidden></div>
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+
+<div class="panel" data-admin="@(User.IsInRole(SmbFileAuditMonitor.WebApp.Auth.AuthRoles.Admin) ? "true" : "false")" id="serversPanel">
+  <div class="ph">Dateiserver mit Watcher</div>
+  <table id="servers">
+    <caption class="sr-only">Registrierte Watcher; offline gemeldete Server sind rot markiert</caption>
+    <thead><tr>
+      <th scope="col">Status</th><th scope="col">Server</th><th scope="col">Letzter Herzschlag</th>
+      <th scope="col">Version</th><th scope="col">Freigaben</th><th scope="col">Audit-Warnungen</th>
+      <th scope="col">Letzte Bereinigung</th><th scope="col">Aktion</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="ev-empty" id="emptyState" hidden>Keine Server registriert.</div>
+</div>
+<p class="fleet-note">Spool-Tiefe und Uhrabweichung werden vom Watcher noch nicht an die Datenbank gemeldet.</p>
+
+<script src="~/js/fleet-common.js" asp-append-version="true"></script>
+<script src="~/js/servers.js" asp-append-version="true"></script>

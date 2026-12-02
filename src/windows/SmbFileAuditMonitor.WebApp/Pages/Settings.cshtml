@@ -1,0 +1,57 @@
+@page
+@using SmbFileAuditMonitor.WebApp.Auth
+@{
+    ViewData["Title"] = "Einstellungen";
+    ViewData["Nav"] = "settings";
+}
+@* Einstellungsseite (Issue #31): Daten kommen per REST (/api/settings). Umgebungsschlüssel nur lesend, Geheimnisse nie;
+   Änderungen nur für Admins, jede Änderung landet im App-Audit-Log. Werte schreibt das Skript ausschließlich per textContent. *@
+
+<link rel="stylesheet" href="~/css/servers.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/settings.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Einstellungen</h2>
+  <div class="ph-spacer"></div>
+  <button type="button" class="ctrl" id="refreshBtn">Aktualisieren</button>
+</div>
+
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+<div id="statusBox" class="set-status" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<section class="panel" aria-labelledby="envHead">
+  <div class="ph" id="envHead">Umgebung (nur lesend)</div>
+  <table id="envTable">
+    <caption class="sr-only">Umgebungsspezifische Schlüssel; sie werden bei der Installation gesetzt und sind hier nicht änderbar</caption>
+    <thead><tr><th scope="col">Bedeutung</th><th scope="col">Schlüssel</th><th scope="col">Wert</th></tr></thead>
+    <tbody id="envRows"></tbody>
+  </table>
+  <p class="fleet-note set-note">
+    Umgebung: <span id="envName">–</span>. Nur diese Schlüssel unterscheiden sich zwischen Lab und Produktion.
+    Geheimnisse (Kennwörter, Signaturschlüssel, API-Schlüssel) werden nie angezeigt; von der Datenbankverbindung erscheinen nur Server und Datenbank.
+  </p>
+</section>
+
+<section class="panel set-gap" id="settingsPanel" aria-labelledby="setHead"
+         data-admin="@(User.IsInRole(AuthRoles.Admin) ? "true" : "false")">
+  <div class="ph" id="setHead">Engine- und Anzeigeparameter</div>
+  <form id="settingsForm" novalidate>
+    <table id="settingsTable">
+      <caption class="sr-only">Engine- und Anzeigeparameter mit Standardwert und letzter Änderung</caption>
+      <thead><tr>
+        <th scope="col">Bereich</th><th scope="col">Parameter</th><th scope="col">Wert</th><th scope="col">Standard</th>
+        <th scope="col">Geändert von</th><th scope="col">Geändert am</th><th scope="col">Aktion</th>
+      </tr></thead>
+      <tbody id="settingRows"></tbody>
+    </table>
+    <div class="set-act" id="saveBar" hidden>
+      <button type="submit" class="ctrl set-save" id="saveBtn">Änderungen speichern</button>
+    </div>
+  </form>
+  <p class="fleet-note set-note">
+    Diese Werte sind in beiden Umgebungen identisch zu halten. Jede Änderung wird mit Benutzer, Zeitpunkt und altem/neuem Wert im App-Audit-Log protokolliert.
+  </p>
+</section>
+
+<script src="~/js/fleet-common.js" asp-append-version="true"></script>
+<script src="~/js/settings.js" asp-append-version="true"></script>

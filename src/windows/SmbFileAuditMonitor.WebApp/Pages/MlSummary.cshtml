@@ -1,0 +1,80 @@
+@page
+@model SmbFileAuditMonitor.WebApp.Pages.MlSummaryModel
+@{
+    ViewData["Title"] = "ML-Erkenntnisse";
+}
+
+<div class="ml-summary-page">
+    <header><h1>ML-Erkenntnisse</h1></header>
+
+    <div class="counters" id="counters">
+        <div class="stat-tile">
+            <span class="stat-value">@Model.Summary?.Counters.TotalEventsToday</span>
+            <span class="stat-label">Ereignisse heute</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-value">@Model.Summary?.Counters.SuspiciousToday</span>
+            <span class="stat-label">Verdächtig</span>
+        </div>
+        <div class="stat-tile stat-critical">
+            <span class="stat-value">@Model.Summary?.Counters.CriticalToday</span>
+            <span class="stat-label">Kritisch</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-value">@Model.Summary?.Counters.HighRiskToday</span>
+            <span class="stat-label">Hoch Risiko</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-value">@Model.Summary?.Counters.UniqueUsersToday</span>
+            <span class="stat-label">Einzigartige Benutzer</span>
+        </div>
+    </div>
+
+    <div class="charts" id="charts">
+        <div class="chart-container">
+            <h3>Risikoverteilung</h3>
+            <canvas id="riskChart"></canvas>
+        </div>
+        <div class="chart-container">
+            <h3>Aktionsaufschlüsselung</h3>
+            <canvas id="actionChart"></canvas>
+        </div>
+    </div>
+
+    <div class="risky-users" id="riskyUsers">
+        <h3>Gefährlichste Benutzer</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Benutzer</th>
+                    <th>Gesamt</th>
+                    <th>Verdächtig</th>
+                    <th>Durchschn. Anomalie</th>
+                    <th>Höchstes Risiko</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Summary?.TopRiskyUsers != null)
+                {
+                    foreach (var user in Model.Summary.TopRiskyUsers)
+                    {
+                        <tr>
+                            <td>@user.UserName</td>
+                            <td>@user.TotalEvents</td>
+                            <td>@user.SuspiciousEvents</td>
+                            <td>@user.AverageAnomalyScore.ToString("F3")</td>
+                            <td class="risk-@user.HighestRiskLevel?.ToLower()">@user.HighestRiskLevel</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"
+            integrity="sha512-s7vpIs+gnBkhl/RwqLIyAem3lkW7/Dc2Ufaujfd7ZNsJyqbX6h1SvldPAxCba2MOlipUri6MlehNcvgWFumaa0OQ=="
+            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="/js/site.js"></script>
+}

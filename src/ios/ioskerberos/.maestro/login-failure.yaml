@@ -1,0 +1,105 @@
+# Failed login scenarios
+# Run: maestro test .maestro/login-failure.yaml
+appId: local.lab.KerberosLogin
+name: Kerberos login failure scenarios
+tags:
+  - realm
+  - failure
+---
+- runScript: credentials.js
+
+- launchApp:
+    clearState: true
+    stopApp: true
+
+# Test 1: Wrong password
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: "wrong-password"
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal
+
+# Test 2: Wrong username
+- tapOn:
+    id: username
+- inputText: "nonexistent-user"
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal
+
+# Test 3: Wrong domain
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: "wrong.realm"
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal
+
+# Test 4: Empty password
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ""
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal

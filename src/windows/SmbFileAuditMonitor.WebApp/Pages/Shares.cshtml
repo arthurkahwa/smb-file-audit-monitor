@@ -1,0 +1,34 @@
+@page
+@{
+    ViewData["Title"] = "Freigaben";
+    ViewData["Nav"] = "shares";
+}
+@* Freigabenübersicht (Issue #27): Coverage und Audit-Konfigurationsstatus je Freigabe.
+   Alle Werte werden im Skript ausschließlich per textContent geschrieben, nie als HTML. *@
+
+<link rel="stylesheet" href="~/css/servers.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Freigaben</h2>
+  <div class="ph-spacer"></div>
+  <button type="button" class="ctrl" id="refreshBtn">Aktualisieren</button>
+</div>
+
+<div id="alertBanner" class="fleet-alert" role="alert" hidden></div>
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+
+<div class="panel" data-admin="@(User.IsInRole(SmbFileAuditMonitor.WebApp.Auth.AuthRoles.Admin) ? "true" : "false")" id="sharesPanel">
+  <div class="ph">Überwachte Freigaben</div>
+  <table id="shares">
+    <caption class="sr-only">Freigaben je Server mit Coverage und Audit-Konfiguration; rote Zeilen verlangen Handeln</caption>
+    <thead><tr>
+      <th scope="col">Audit</th><th scope="col">Server</th><th scope="col">Freigabe</th><th scope="col">UNC-Pfad</th>
+      <th scope="col">Coverage bis</th><th scope="col">Letztes Ereignis</th><th scope="col">Geprüft</th><th scope="col">Aktion</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="ev-empty" id="emptyState" hidden>Keine Freigaben registriert.</div>
+</div>
+
+<script src="~/js/fleet-common.js" asp-append-version="true"></script>
+<script src="~/js/shares.js" asp-append-version="true"></script>

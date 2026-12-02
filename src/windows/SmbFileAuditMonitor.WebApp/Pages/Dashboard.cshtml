@@ -1,0 +1,61 @@
+@page
+@model SmbFileAuditMonitor.WebApp.Pages.DashboardModel
+@{
+    ViewData["Title"] = "Ereignisprotokoll";
+}
+
+<div class="dashboard">
+    <header class="dashboard-header">
+        <h1>Ereignisprotokoll</h1>
+        <div class="controls">
+            <label for="filterUser">Benutzer:</label>
+            <input id="filterUser" type="text" placeholder="Alle" />
+            <label for="filterAction">Aktion:</label>
+            <select id="filterAction">
+                <option value="">Alle</option>
+                <option value="Create">Erstellen</option>
+                <option value="Update">Aktualisieren</option>
+                <option value="Delete">Löschen</option>
+                <option value="Rename">Umbenennen</option>
+                <option value="Move">Verschieben</option>
+                <option value="PermissionChange">Berechtigungsänderung</option>
+            </select>
+            <label for="filterRisk">Risiko:</label>
+            <select id="filterRisk">
+                <option value="">Alle</option>
+                <option value="Low">Niedrig</option>
+                <option value="Medium">Mittel</option>
+                <option value="High">Hoch</option>
+                <option value="Critical">Kritisch</option>
+            </select>
+            <label for="filterServer">Server:</label>
+            <select id="filterServer">
+                <option value="">Alle</option>
+                @foreach (var server in Model.Servers)
+                {
+                    <option value="@server.Id">@server.DisplayName</option>
+                }
+            </select>
+            <button onclick="App.loadEvents(1)">Filter anwenden</button>
+        </div>
+    </header>
+
+    <div id="eventTable" class="event-table">
+        <div class="loading">Wird geladen...</div>
+    </div>
+
+    <div id="pagination" class="pagination"></div>
+</div>
+
+@section Scripts {
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"
+            integrity="sha512-s7vpIs+gnBkhl/RwqLIyAem3lkW7/Dc2Ufaujfd7ZNsJyqbX6h1SvldPAxCba2MOlipUri6MlehNcvgWFumaa0OQ=="
+            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script>
+        const filterUser = document.getElementById('filterUser');
+        const filterAction = document.getElementById('filterAction');
+        const filterRisk = document.getElementById('filterRisk');
+        const filterServer = document.getElementById('filterServer');
+    </script>
+    <script src="/js/site.js"></script>
+}

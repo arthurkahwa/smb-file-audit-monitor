@@ -1,0 +1,107 @@
+# Input validation scenarios
+# Run: maestro test .maestro/validation.yaml
+appId: local.lab.KerberosLogin
+name: Kerberos login validation scenarios
+tags:
+  - realm
+  - validation
+---
+- runScript: credentials.js
+
+- launchApp:
+    clearState: true
+    stopApp: true
+
+# Test 1: Empty username
+- tapOn:
+    id: username
+- inputText: ""
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- assertNotVisible:
+    id: principal
+- assertNotVisible:
+    id: loginError
+
+# Test 2: Empty domain
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ""
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- assertNotVisible:
+    id: principal
+- assertNotVisible:
+    id: loginError
+
+# Test 3: Only whitespace input
+- tapOn:
+    id: username
+- inputText: "   "
+
+- tapOn:
+    id: domain
+- inputText: "   "
+
+- tapOn:
+    id: password
+- inputText: "   "
+
+- tapOn:
+    id: signIn
+
+- assertNotVisible:
+    id: principal
+- assertNotVisible:
+    id: loginError
+
+# Test 4: Empty KDC host (should work with DNS discovery)
+- tapOn:
+    id: signOut
+
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: kdcHost
+- inputText: ""
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <!-- Windows-Adapter (FileSystemWatcher, EventLogWatcher, GetLongPathName, NetShareGetInfo, DPAPI).
+         Kompiliert auf dem Mac und im Linux-CI-Image (EnableWindowsTargeting), läuft nur unter Windows.
+         Die gesamte Logik liegt plattformneutral in Shared und wird dort bzw. in
+         tests/SmbFileAuditMonitor.WatcherService.Tests getestet. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>SmbFileAuditMonitor.WatcherService</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Source-generierte P/Invoke-Stubs (LibraryImport) benötigen unsafe-Code -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Windows-Dienst (#42): Program.cs mit AddWindowsService, App-Manifest mit longPathAware -->
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.13" />
+    <!-- OTLP-Export der Metriken und Traces (#54), Versionen wie in der Web-App -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Serilog.Settings.Configuration" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="System.Diagnostics.EventLog" Version="10.0.13" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmbFileAuditMonitor.Shared\SmbFileAuditMonitor.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,106 @@
+@page
+@using SmbFileAuditMonitor.WebApp.Auth
+@{
+    ViewData["Title"] = "Betrieb";
+    ViewData["Nav"] = "operations";
+    var canAct = User.IsInRole(AuthRoles.Admin) ? "true" : "false";
+}
+@* Betriebsseite (Issue #30, Spec Component 4 „Operations“, 7.7): Dead-Letter-Warteschlange mit Replay/Verwerfen und
+   Abgleich-Abdeckung je Freigabe. Daten kommen per REST (/api/ops/*); das Skript schreibt Werte nur per textContent. *@
+
+<link rel="stylesheet" href="~/css/security.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/operations.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Betrieb</h2>
+  <div class="ph-spacer"></div>
+</div>
+
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+<div id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<section class="panel" id="deadLetterPanel" aria-labelledby="deadHead" data-can-act="@canAct">
+  <div class="ph" id="deadHead">Dead-Letter-Warteschlange</div>
+  <div class="sec-body">
+    <div class="kv">
+      <div><div class="pk">Offen</div><div class="pv" id="dlPending">–</div></div>
+      <div><div class="pk">Erneut eingespielt</div><div class="pv" id="dlReplayed">–</div></div>
+      <div><div class="pk">Verworfen</div><div class="pv" id="dlDiscarded">–</div></div>
+    </div>
+    <div class="ops-filter">
+      <label for="dlStatus">Status</label>
+      <select class="ctrl" id="dlStatus">
+        <option value="Pending">Offen</option>
+        <option value="Replayed">Erneut eingespielt</option>
+        <option value="Discarded">Verworfen</option>
+        <option value="">Alle</option>
+      </select>
+    </div>
+    <p class="sec-note">
+      Einträge, die nach allen Wiederholungen nicht geschrieben werden konnten. „Erneut einspielen“ schreibt das Ereignis
+      idempotent über seinen EventKey in das Ledger – ein bereits vorhandenes Ereignis wird nie doppelt erfasst.
+      „Verwerfen“ verlangt eine Begründung. Beide Aktionen stehen im Anwendungs-Audit-Log.
+    </p>
+  </div>
+  <table id="deadLetters">
+    <caption class="sr-only">Dead-Letter-Einträge, neueste zuerst</caption>
+    <colgroup><col style="width:80px"><col style="width:160px"><col style="width:80px"><col><col style="width:80px"><col style="width:110px"><col style="width:230px"></colgroup>
+    <thead><tr>
+      <th scope="col">Id</th><th scope="col">Erfasst</th><th scope="col">Server</th><th scope="col">Grund</th>
+      <th scope="col">Versuche</th><th scope="col">Status</th><th scope="col">Aktion</th>
+    </tr></thead>
+    <tbody id="deadLetterRows"></tbody>
+  </table>
+  <div class="ev-empty" id="deadLetterEmpty" hidden>Keine Einträge.</div>
+  <div class="ops-pager">
+    <button type="button" class="ctrl" id="dlPrev">Zurück</button>
+    <span id="dlPageInfo" class="c-sub"></span>
+    <button type="button" class="ctrl" id="dlNext">Weiter</button>
+  </div>
+</section>
+
+<section class="panel sec-gap" id="reconPanel" aria-labelledby="reconHead">
+  <div class="ph" id="reconHead">Abgleich (Reconciliation)</div>
+  <div class="sec-body">
+    <p class="sec-note">
+      Der Watcher gleicht jede Freigabe beim Start, nach Ausfällen und planmäßig mit dem Dateisystem ab. „Abgedeckt bis“ ist das Ende
+      des letzten abgeschlossenen Laufs: bis dahin ist die Erfassung lückenlos. Rekonstruierte Ereignisse tragen AttributionState
+      „Reconciled“ und überschreiben nie Live-Zeilen.
+    </p>
+  </div>
+  <table id="coverage">
+    <caption class="sr-only">Abdeckung je Freigabe</caption>
+    <thead><tr>
+      <th scope="col">Server</th><th scope="col">Freigabe</th><th scope="col">Abgedeckt bis</th>
+      <th scope="col">Letzter Lauf</th><th scope="col">Status</th><th scope="col">Rekonstruiert</th>
+    </tr></thead>
+    <tbody id="coverageRows"></tbody>
+  </table>
+  <div class="ev-empty" id="coverageEmpty" hidden>Keine Freigaben.</div>
+
+  <div class="ph sec-gap" id="scanHead">Verlauf der Abgleichsläufe</div>
+  <table id="scans" aria-labelledby="scanHead">
+    <caption class="sr-only">Abgleichsläufe, neueste zuerst</caption>
+    <thead><tr>
+      <th scope="col">Start</th><th scope="col">Ende</th><th scope="col">Freigabe</th><th scope="col">Art</th>
+      <th scope="col">Dateien</th><th scope="col">Rekonstruiert</th><th scope="col">Status</th><th scope="col">Fehler</th>
+    </tr></thead>
+    <tbody id="scanRows"></tbody>
+  </table>
+  <div class="ev-empty" id="scanEmpty" hidden>Noch kein Abgleichslauf aufgezeichnet.</div>
+</section>
+
+<dialog id="discardDialog" aria-labelledby="discardHead">
+  <form method="dialog" id="discardForm">
+    <h3 id="discardHead">Eintrag verwerfen</h3>
+    <p class="sec-note">Das Ereignis wird nicht in das Ledger geschrieben. Die Begründung wird auditiert.</p>
+    <label for="discardReason">Begründung</label>
+    <textarea id="discardReason" required maxlength="500" rows="3"></textarea>
+    <div class="ops-dialog-act">
+      <button type="button" class="ctrl" id="discardCancel">Abbrechen</button>
+      <button type="submit" class="ctrl ops-danger" id="discardConfirm">Verwerfen</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="~/js/operations.js" asp-append-version="true"></script>

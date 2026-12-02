@@ -1,0 +1,93 @@
+@page
+@using SmbFileAuditMonitor.WebApp.Auth
+@{
+    ViewData["Title"] = "Sicherheit & Integrität";
+    ViewData["Nav"] = "security";
+    var isAdmin = User.IsInRole(AuthRoles.Admin);
+}
+@* Sicherheits- & Integritätsseite (Issue #28): Daten kommen per REST (/api/ledger/*, /api/deadletters) und Hub (/hubs/audit).
+   Alle Werte werden im Skript ausschließlich per textContent geschrieben, nie als HTML. *@
+
+<link rel="stylesheet" href="~/css/security.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Sicherheit &amp; Integrität</h2>
+  <div class="ph-spacer"></div>
+  <span class="live" id="liveState" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="liveText">VERBINDE</span></span>
+</div>
+
+<div id="alertBox" class="sec-alert" role="alert" hidden>
+  <strong>MANIPULATION ERKANNT</strong>
+  <span id="alertText"></span>
+</div>
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+<div id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<section class="panel" id="ledgerPanel" aria-labelledby="ledgerHead">
+  <div class="ph" id="ledgerHead">Ledger-Verifikation</div>
+  <div class="sec-body">
+    <div class="sec-status" id="ledgerStatus" data-state="unknown">
+      <span class="sec-ico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l5 2v3.2c0 3-2.1 5.3-5 6.3-2.9-1-5-3.3-5-6.3V3.5l5-2z"/></svg></span>
+      <span id="statusText">Status wird geladen</span>
+    </div>
+    <div class="kv">
+      <div><div class="pk">Zuletzt geprüft</div><div class="pv" id="lastVerifiedOn">–</div></div>
+      <div><div class="pk">Digest-Quelle</div><div class="pv" id="digestSource">–</div></div>
+      <div><div class="pk">Nächste geplante Prüfung</div><div class="pv" id="nextVerification">–</div></div>
+    </div>
+    <div class="sec-act">
+      @if (isAdmin)
+      {
+        <button type="button" class="ctrl sec-verify" id="verifyBtn">Ledger jetzt prüfen</button>
+      }
+      else
+      {
+        <button type="button" class="ctrl sec-verify" id="verifyBtn" disabled title="Nur für Administratoren">Ledger jetzt prüfen</button>
+      }
+    </div>
+    <p class="sec-note">
+      Das Ledger ist eine reine Anhänge-Tabelle: Jede Zeile ist kryptografisch mit den vorigen verkettet. Alle 30 Minuten wird ein
+      Digest (Wurzel-Hash) erzeugt und auf einem WORM-Share abgelegt, der nur Neuanlage, aber kein Überschreiben erlaubt.
+      Die Verifikation prüft die Datenbank gegen diese Digests. Eine nachträgliche Änderung an Audit-Daten fällt daher auf,
+      sobald ein Digest vor der Änderung existiert. Zwischen zwei Digests ist eine Änderung nicht erkennbar.
+    </p>
+  </div>
+</section>
+
+<section class="panel sec-gap" aria-labelledby="historyHead">
+  <div class="ph" id="historyHead">Verlauf der Prüfungen</div>
+  <table id="history">
+    <caption class="sr-only">Ledger-Prüfungen, neueste zuerst</caption>
+    <colgroup><col style="width:170px"><col style="width:150px"><col style="width:110px"><col style="width:90px"><col><col style="width:35%"></colgroup>
+    <thead><tr>
+      <th scope="col">Zeit</th><th scope="col">Ergebnis</th><th scope="col">Auslöser</th>
+      <th scope="col">Dauer</th><th scope="col">Digest-Quelle</th><th scope="col">Detail</th>
+    </tr></thead>
+    <tbody id="historyRows"></tbody>
+  </table>
+  <div class="ev-empty" id="historyEmpty" hidden>Noch keine Prüfung aufgezeichnet.</div>
+</section>
+
+<section class="panel sec-gap" id="deadLetterPanel" aria-labelledby="deadHead">
+  <div class="ph" id="deadHead">Dead-Letter-Warteschlange</div>
+  <div class="sec-body">
+    <div class="kv">
+      <div><div class="pk">Offen</div><div class="pv" id="dlPending">–</div></div>
+      <div><div class="pk">Erneut verarbeitet</div><div class="pv" id="dlReplayed">–</div></div>
+      <div><div class="pk">Verworfen</div><div class="pv" id="dlDiscarded">–</div></div>
+    </div>
+  </div>
+  <table id="deadLetters">
+    <caption class="sr-only">Offene Dead-Letter-Einträge, neueste zuerst</caption>
+    <colgroup><col style="width:90px"><col style="width:170px"><col style="width:90px"><col><col style="width:100px"></colgroup>
+    <thead><tr>
+      <th scope="col">Id</th><th scope="col">Erfasst</th><th scope="col">Server</th>
+      <th scope="col">Grund</th><th scope="col">Versuche</th>
+    </tr></thead>
+    <tbody id="deadLetterRows"></tbody>
+  </table>
+  <div class="ev-empty" id="deadLetterEmpty" hidden>Keine offenen Einträge.</div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" integrity="sha384-mU1xC5yC2LldSW74Rj1Ax8wPiLw/28V5eh51uKJMlBbRVsOtUYd4xyzNsgIAJARB" crossorigin="anonymous"></script>
+<script src="~/js/security.js" asp-append-version="true"></script>

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit console · SmbFileAuditMonitor</title>
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('sfam-theme');
+      document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
+  })();
+</script>
+<style>
+  :root{
+    --bg:#0a0f14; --surface:#0f1820; --surface-2:#14202a; --elev:#172734;
+    --border:#21323d; --border-soft:#1a2832;
+    --text:#e2ecf2; --muted:#8198a6; --faint:#5d7180;
+    --accent:#2dd4bf; --accent-ink:#06231f; --accent-soft:#123734;
+    --err:#f87171; --warn:#f5b94a; --info:#4cb7e8; --debug:#8092a0;
+    --err-bg:#2a1417; --warn-bg:#2a2010; --info-bg:#0e2533; --debug-bg:#1a2530;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --shadow:0 1px 0 rgba(255,255,255,.02),0 10px 30px rgba(0,0,0,.4);
+  }
+  [data-theme="light"]{
+    --bg:#eef2f4; --surface:#ffffff; --surface-2:#f4f8f9; --elev:#ffffff;
+    --border:#d6dee3; --border-soft:#e7eef1;
+    --text:#16222b; --muted:#566671; --faint:#8696a0;
+    --accent:#0f766e; --accent-ink:#ffffff; --accent-soft:#dcefec;
+    --err:#d11a2a; --warn:#a8650a; --info:#0b6ea8; --debug:#5a6b75;
+    --err-bg:#fbeaec; --warn-bg:#f8efdd; --info-bg:#e3f0f8; --debug-bg:#eef2f4;
+    --shadow:0 1px 2px rgba(16,24,32,.06),0 10px 30px rgba(16,24,32,.07);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+
+  /* header */
+  header.bar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:16px;
+    padding:12px 20px;background:color-mix(in srgb,var(--surface) 86%,transparent);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0}
+  .logo{width:30px;height:30px;border-radius:8px;background:var(--accent-soft);color:var(--accent);
+    display:flex;align-items:center;justify-content:center;flex:none}
+  .logo svg{width:17px;height:17px}
+  header h1{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
+  header .sub{font-family:var(--mono);font-size:11px;color:var(--faint)}
+  .live{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;
+    letter-spacing:.14em;color:var(--accent);font-weight:600}
+  .live .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);animation:pulse 2.4s ease-out infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+    70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+  .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:8px;
+    font-family:var(--mono);font-size:11px;letter-spacing:.08em;border:1px solid var(--border)}
+  .pill.ok{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+  .pill svg{width:14px;height:14px}
+  .user{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:var(--surface-2);border:1px solid var(--border);
+    display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:var(--text)}
+  .ctrl{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;background:var(--surface-2);
+    border:1px solid var(--border);border-radius:8px;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+  .ctrl:hover{border-color:var(--accent)}
+  .ctrl:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .ctrl.icon-only{padding:0;width:34px;justify-content:center}
+  .ctrl .ico{width:15px;height:15px;color:var(--muted)}
+
+  /* shell */
+  .shell{display:flex;align-items:stretch;min-height:calc(100vh - 55px)}
+  nav.side{width:212px;flex:none;border-right:1px solid var(--border);padding:14px 12px;
+    position:sticky;top:55px;align-self:flex-start;height:calc(100vh - 55px)}
+  .nav-sec{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--faint);margin:6px 8px 8px}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--muted);
+    font-size:13px;cursor:pointer;margin-bottom:2px}
+  .nav-item svg{width:16px;height:16px;flex:none}
+  .nav-item:hover{background:var(--surface-2);color:var(--text)}
+  .nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  main.main{flex:1;min-width:0;padding:20px 24px 80px}
+  .inner{max-width:1180px;margin:0 auto}
+
+  .page-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+  .page-head h2{margin:0;font-size:20px;font-weight:650;letter-spacing:-.02em}
+  .ph-spacer{flex:1}
+  select.ctrl{appearance:none;padding-right:28px;background-image:
+    linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+    background-position:calc(100% - 15px) 15px,calc(100% - 10px) 15px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+
+  /* stat cards */
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+  .stat{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;
+    padding:12px 14px;position:relative;overflow:hidden}
+  .stat .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .stat .v{font-size:25px;font-weight:680;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:2px}
+  .stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--faint)}
+  .stat.total::before{background:var(--accent)}
+  .stat.error::before{background:var(--err)} .stat.error .v{color:var(--err)}
+  .stat.warn::before{background:var(--warn)}  .stat.warn .v{color:var(--warn)}
+  .stat.info::before{background:var(--info)}  .stat.info .v{color:var(--info)}
+
+  /* badges */
+  .badge{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;font-weight:600;
+    padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .badge .bd{width:6px;height:6px;border-radius:50%}
+  .b-Create{color:var(--accent);background:var(--accent-soft)} .b-Create .bd{background:var(--accent)}
+  .b-Update{color:var(--info);background:var(--info-bg)} .b-Update .bd{background:var(--info)}
+  .b-Delete{color:var(--err);background:var(--err-bg)} .b-Delete .bd{background:var(--err)}
+  .b-Rename{color:var(--warn);background:var(--warn-bg)} .b-Rename .bd{background:var(--warn)}
+  .b-Low{color:var(--debug);background:var(--debug-bg)} .b-Low .bd{background:var(--debug)}
+  .b-Medium{color:var(--warn);background:var(--warn-bg)} .b-Medium .bd{background:var(--warn)}
+  .b-High{color:var(--err);background:var(--err-bg)} .b-High .bd{background:var(--err)}
+  .b-Critical{color:var(--err);background:var(--err-bg)} .b-Critical .bd{background:var(--err);animation:critdot 1.8s ease-out infinite}
+  @keyframes critdot{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--err) 60%,transparent)}
+    70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+  .breakdown{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .breakdown .badge .n{color:var(--text);font-weight:600}
+
+  /* controls */
+  .controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .search{position:relative;flex:1;min-width:200px;max-width:420px}
+  .search input{width:100%;height:36px;padding:0 12px 0 36px;background:var(--bg);border:1px solid var(--border);
+    border-radius:9px;color:var(--text);font:inherit;font-size:13.5px}
+  .search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .search input::placeholder{color:var(--faint)}
+  .search .si{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--faint)}
+  .toggle{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
+  .toggle input{position:absolute;opacity:0;width:0;height:0}
+  .toggle .tk{width:34px;height:19px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);
+    position:relative;transition:background .15s,border-color .15s}
+  .toggle .tk::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;
+    background:var(--faint);transition:transform .15s,background .15s}
+  .toggle input:checked + .tk{background:var(--accent-soft);border-color:transparent}
+  .toggle input:checked + .tk::after{transform:translateX(15px);background:var(--accent)}
+  .refresh{display:flex;flex-direction:column;gap:5px;min-width:120px}
+  .refresh .rl{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+  .progress{height:2px;background:var(--border-soft);border-radius:2px;overflow:hidden}
+  .progress .fill{height:100%;width:0;background:var(--accent);opacity:.8;animation:refill 3.5s linear infinite}
+  .progress.paused .fill{animation-play-state:paused}
+  @keyframes refill{from{width:0}to{width:100%}}
+  .spark{display:flex;align-items:flex-end;gap:2px;height:30px}
+  .spark .b{width:4px;min-height:2px;background:var(--accent);opacity:.5;border-radius:1px}
+  .spark .b.hot{background:var(--err);opacity:.85}
+
+  .newbanner{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;
+    color:var(--accent);background:var(--accent-soft);border:none;border-radius:8px;padding:6px 11px;
+    cursor:pointer;margin-bottom:10px;letter-spacing:.06em}
+  .newbanner svg{width:13px;height:13px}
+  .newbanner[hidden]{display:none}
+
+  /* table */
+  .panel{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+  thead th{text-align:left;font-family:var(--mono);font-weight:600;font-size:10.5px;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--border);
+    padding:10px 12px;white-space:nowrap}
+  tbody td{padding:9px 12px;border-bottom:1px solid var(--border-soft);vertical-align:middle;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  tbody tr.row{border-left:3px solid transparent;cursor:pointer}
+  tbody tr.row:hover{background:var(--surface-2)}
+  tbody tr.row.sel{background:var(--surface-2)}
+  tr.row.lvl-Critical{border-left-color:var(--err)} tr.row.lvl-High{border-left-color:var(--err)}
+  tr.row.lvl-Medium{border-left-color:var(--warn)} tr.row.lvl-Low{border-left-color:var(--debug)}
+  tr.row.is-new{animation:flashrow 1.8s ease-out}
+  @keyframes flashrow{0%{background:var(--accent-soft)}100%{background:transparent}}
+  .c-time{font-family:var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+  .c-path{font-family:var(--mono);font-size:12.5px;color:var(--text)}
+  .c-user{font-family:var(--mono);font-size:12.5px;color:var(--text)}
+  .c-srv,.c-share{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .score{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+  .score.r-Medium{color:var(--warn)} .score.r-High{color:var(--err)} .score.r-Critical{color:var(--err)}
+
+  .tfoot{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;
+    border-top:1px solid var(--border-soft);font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+
+  /* detail */
+  .detail{margin-top:16px}
+  .detail .dh{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--muted);margin-bottom:9px;display:flex;align-items:center;gap:9px}
+  .detail .dh .lv{display:inline-flex}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:11px 24px;
+    background:var(--surface-2);border:1px solid var(--border-soft);border-radius:10px;padding:15px 17px}
+  .kv .pk{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .kv .pv{font-family:var(--mono);font-size:12.5px;color:var(--text);word-break:break-word;margin-top:2px}
+
+  footer{max-width:1180px;margin:34px auto 0;color:var(--faint);font-size:12px;font-family:var(--mono)}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  @media (max-width:900px){nav.side{display:none}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand">
+    <span class="logo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l5 2v3.2c0 3-2.1 5.3-5 6.3-2.9-1-5-3.3-5-6.3V3.5l5-2z"/><path d="M5.8 8l1.6 1.6L10.4 6.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div>
+      <h1>File audit monitor</h1>
+      <div class="sub">smbfileauditmonitor · audit dashboard</div>
+    </div>
+  </div>
+  <span class="live" style="margin-left:8px"><span class="dot"></span>LIVE</span>
+  <div class="spacer"></div>
+  <span class="pill ok" title="Ledger verification passed"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l5 2v3.2c0 3-2.1 5.3-5 6.3-2.9-1-5-3.3-5-6.3V3.5l5-2z"/><path d="M5.8 8l1.6 1.6L10.4 6.6" stroke-linecap="round" stroke-linejoin="round"/></svg>LEDGER OK</span>
+  <span class="user"><span class="avatar">AD</span>DOMAIN\admin</span>
+  <button class="ctrl icon-only" id="themeBtn" title="Toggle light / dark" aria-label="Toggle theme">
+    <svg class="ico" id="themeIco" viewBox="0 0 16 16" fill="currentColor"></svg>
+  </button>
+</header>
+
+<div class="shell">
+  <nav class="side" aria-label="Primary">
+    <div class="nav-sec">Monitor</div>
+    <div class="nav-item active"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2"/></svg>Dashboard</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="12" height="4.2" rx="1.2"/><rect x="2" y="9.3" width="12" height="4.2" rx="1.2"/><circle cx="4.6" cy="4.6" r=".7" fill="currentColor" stroke="none"/><circle cx="4.6" cy="11.4" r=".7" fill="currentColor" stroke="none"/></svg>Servers</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.2c0-.7.6-1.2 1.2-1.2h2.6l1.4 1.6h5.6c.6 0 1.2.5 1.2 1.2v6c0 .7-.6 1.2-1.2 1.2H3.2c-.6 0-1.2-.5-1.2-1.2V4.2z"/></svg>Shares</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 13.5h11"/><path d="M4 13.5V8M7 13.5V4.5M10 13.5V7M13 13.5V2.5"/></svg>ML insights</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h7"/></svg>Event log</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l4.5 1.8v3c0 2.7-1.9 4.8-4.5 5.6-2.6-.8-4.5-2.9-4.5-5.6v-3L8 1.8z"/><circle cx="8" cy="7" r="1.3" fill="currentColor" stroke="none"/><path d="M8 8.3v2" stroke-linecap="round"/></svg>Security</div>
+    <div class="nav-item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 5h10M3 11h10" stroke-linecap="round"/><circle cx="6" cy="5" r="1.7"/><circle cx="10" cy="11" r="1.7"/></svg>Settings</div>
+  </nav>
+
+  <main class="main">
+    <div class="inner">
+
+      <div class="page-head">
+        <h2>Dashboard</h2>
+        <div class="ph-spacer"></div>
+        <select class="ctrl" aria-label="Filter by server"><option>All servers</option><option>FS01</option><option>FS02</option></select>
+        <select class="ctrl" aria-label="Filter by share"><option>All shares</option><option>Finance</option><option>HR</option></select>
+        <button class="ctrl"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M5 7l3 3 3-3M3 13h10"/></svg>Export</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat total"><div class="k">Events today</div><div class="v" id="s-events">12,481</div></div>
+        <div class="stat warn"><div class="k">Suspicious</div><div class="v" id="s-susp">38</div></div>
+        <div class="stat error"><div class="k">High risk</div><div class="v" id="s-high">11</div></div>
+        <div class="stat info"><div class="k">Servers online</div><div class="v">3 / 3</div></div>
+      </div>
+
+      <div class="breakdown">
+        <span class="badge b-Create"><span class="bd"></span>Create <span class="n" id="n-Create">4,902</span></span>
+        <span class="badge b-Update"><span class="bd"></span>Update <span class="n" id="n-Update">6,431</span></span>
+        <span class="badge b-Delete"><span class="bd"></span>Delete <span class="n" id="n-Delete">938</span></span>
+        <span class="badge b-Rename"><span class="bd"></span>Rename <span class="n" id="n-Rename">210</span></span>
+      </div>
+
+      <div class="controls">
+        <div class="search">
+          <svg class="si" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M11 11l3.5 3.5" stroke-linecap="round"/></svg>
+          <input type="search" placeholder="Search path, user, share…" aria-label="Search">
+        </div>
+        <select class="ctrl" aria-label="Filter by action"><option>All actions</option></select>
+        <select class="ctrl" aria-label="Filter by risk"><option>All risk</option></select>
+        <label class="toggle"><input type="checkbox"><span class="tk"></span>Suspicious only</label>
+        <button class="ctrl" id="pauseBtn"><svg class="ico" id="pauseIco" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="2.5" width="3.4" height="11" rx="1"/><rect x="9.6" y="2.5" width="3.4" height="11" rx="1"/></svg><span id="pauseLbl">Pause</span></button>
+        <div class="ph-spacer"></div>
+        <div class="refresh">
+          <span class="rl">Next refresh</span>
+          <div class="progress" id="prog"><div class="fill"></div></div>
+        </div>
+        <div class="refresh">
+          <span class="rl">Arrivals</span>
+          <div class="spark" id="spark"></div>
+        </div>
+      </div>
+
+      <button class="newbanner" id="banner" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg><span id="newcount">0</span> new events</button>
+
+      <div class="panel">
+        <table>
+          <colgroup><col style="width:96px"><col style="width:104px"><col><col style="width:104px"><col style="width:72px"><col style="width:104px"><col style="width:104px"><col style="width:72px"></colgroup>
+          <thead><tr>
+            <th>Time</th><th>Action</th><th>File path</th><th>User</th><th>Server</th><th>Share</th><th>Risk</th><th style="text-align:right">Score</th>
+          </tr></thead>
+          <tbody id="feed"></tbody>
+        </table>
+        <div class="tfoot"><span id="rowcount">Showing 1–50 of 12,481</span><span>newest first</span></div>
+      </div>
+
+      <div class="detail">
+        <div class="dh">Selected event<span class="lv" id="d-lvl"></span></div>
+        <div class="kv" id="kv"></div>
+      </div>
+
+    </div>
+    <footer>SmbFileAuditMonitor console — dark default, light on toggle. Ledger-verified audit trail · streaming over SignalR.</footer>
+  </main>
+</div>
+
+<script>
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var SUN = '<path d="M8 11.2A3.2 3.2 0 108 4.8a3.2 3.2 0 000 6.4zM8 .9v2M8 13.1v2M.9 8h2M13.1 8h2M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M13.1 2.9l-1.4 1.4M4.3 11.7l-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" fill="none"/>';
+  var MOON = '<path d="M13.4 9.6A5.6 5.6 0 016.4 2.6a5.6 5.6 0 107 7z" fill="currentColor"/>';
+  function theme(){ return document.documentElement.getAttribute('data-theme') || 'dark'; }
+  function setIcon(){ $('themeIco').innerHTML = theme() === 'dark' ? SUN : MOON; }
+  $('themeBtn').addEventListener('click', function(){
+    var next = theme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('sfam-theme', next); } catch (e) {}
+    setIcon();
+  });
+  setIcon();
+
+  var ACTIONS = [
+    { name:'Update', w:45 }, { name:'Create', w:35 }, { name:'Delete', w:13 }, { name:'Rename', w:7 }
+  ];
+  var RISKS = [
+    { name:'Low', susp:false, lo:5, hi:30, w:55 },
+    { name:'Medium', susp:false, lo:30, hi:60, w:28 },
+    { name:'High', susp:true, lo:60, hi:85, w:12 },
+    { name:'Critical', susp:true, lo:85, hi:99, w:5 }
+  ];
+  var riskByName = {}; RISKS.forEach(function(r){ riskByName[r.name] = r; });
+
+  var users = ['mchen','apatel','bsmith','klee','rwong','jdoe','svc_backup','dgarcia'];
+  var sharesByServer = { FS01:['Finance','HR','Legal','Engineering'], FS02:['Projects','Shared','Marketing'] };
+  var filePool = {
+    Finance:['\\Finance\\Q3\\budget_2026.xlsx','\\Finance\\payroll\\sept.bak','\\Finance\\Q3\\forecast.xlsx','\\Finance\\invoices\\inv_8842.pdf'],
+    HR:['\\HR\\reviews\\jdoe_eval.docx','\\HR\\onboarding\\offer_klee.pdf','\\HR\\policies\\handbook.docx'],
+    Legal:['\\Legal\\contracts\\nda_acme.pdf','\\Legal\\contracts\\msa_globex.docx'],
+    Engineering:['\\Engineering\\src\\auth.cs','\\Engineering\\docs\\api.md'],
+    Projects:['\\Projects\\atlas\\spec.md','\\Projects\\atlas\\notes.txt','\\Projects\\orion\\plan.xlsx'],
+    Shared:['\\Shared\\report-final-v2.docx','\\Shared\\templates\\deck.pptx'],
+    Marketing:['\\Marketing\\campaigns\\q4.xlsx','\\Marketing\\assets\\logo.png']
+  };
+
+  function rnd(a){ return a[Math.floor(Math.random()*a.length)]; }
+  function weighted(items){
+    var total=0,i; for(i=0;i<items.length;i++) total+=items[i].w;
+    var r=Math.random()*total;
+    for(i=0;i<items.length;i++){ if(r<items[i].w) return items[i]; r-=items[i].w; }
+    return items[0];
+  }
+  function clock(d){ d=d||new Date(); function p(n){return (n<10?'0':'')+n;} return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+  function hex(n){ var s=''; for(var i=0;i<n;i++) s+= (Math.floor(Math.random()*16)).toString(16); return s; }
+
+  var feed = $('feed');
+  var counts = { events:12481, susp:38, high:11, Create:4902, Update:6431, Delete:938, Rename:210 };
+  var nextId = 128480;
+  var newCount = 0;
+  var selected = null;
+
+  function makeEvent(actName, riskName, server, share, path, user, time){
+    var a = actName || weighted(ACTIONS).name;
+    var r = riskName ? riskByName[riskName] : weighted(RISKS);
+    server = server || rnd(['FS01','FS02']);
+    share = share || rnd(sharesByServer[server]);
+    path = path || rnd(filePool[share]);
+    user = user || rnd(users);
+    var score = ((r.lo + Math.random()*(r.hi-r.lo))/100).toFixed(2);
+    return { id: nextId++, time: time || clock(), action:a, risk:r.name, susp:r.susp,
+             server:server, share:share, path:path, user:user, score:score, txn:'0x'+hex(16) };
+  }
+
+  function buildRow(ev){
+    var tr = document.createElement('tr');
+    tr.className = 'row lvl-' + ev.risk;
+    tr.innerHTML =
+      '<td class="c-time">'+ev.time+'</td>' +
+      '<td><span class="badge b-'+ev.action+'"><span class="bd"></span>'+ev.action+'</span></td>' +
+      '<td class="c-path" title="\\\\'+ev.server+ev.path+'">'+ev.path+'</td>' +
+      '<td class="c-user">'+ev.user+'</td>' +
+      '<td class="c-srv">'+ev.server+'</td>' +
+      '<td class="c-share">'+ev.share+'</td>' +
+      '<td><span class="badge b-'+ev.risk+'"><span class="bd"></span>'+ev.risk+'</span></td>' +
+      '<td class="score r-'+ev.risk+'">'+ev.score+'</td>';
+    tr.addEventListener('click', function(){ select(ev, tr); });
+    return tr;
+  }
+
+  function select(ev, tr){
+    if (selected && selected.tr) selected.tr.classList.remove('sel');
+    selected = { ev:ev, tr:tr };
+    tr.classList.add('sel');
+    renderDetail(ev);
+  }
+
+  function renderDetail(ev){
+    $('d-lvl').innerHTML = '<span class="badge b-'+ev.risk+'"><span class="bd"></span>'+ev.risk+'</span>';
+    var rows = [
+      ['Event id', ev.id],
+      ['Timestamp', ev.time + ' UTC'],
+      ['User', ev.user],
+      ['Action', ev.action],
+      ['File path', '\\\\'+ev.server+ev.path],
+      ['Server', ev.server + ' · WRK'],
+      ['Share', ev.share],
+      ['Risk level', ev.risk],
+      ['Anomaly score', ev.score],
+      ['Ledger txn', ev.txn]
+    ];
+    var html = '';
+    for (var i=0;i<rows.length;i++) html += '<div><div class="pk">'+rows[i][0]+'</div><div class="pv">'+rows[i][1]+'</div></div>';
+    $('kv').innerHTML = html;
+  }
+
+  var spark = $('spark');
+  var sbars = [];
+  for (var i=0;i<30;i++){
+    var b=document.createElement('span'); b.className='b';
+    b.style.height=(3+Math.round(Math.abs(Math.sin(i*0.6))*22))+'px';
+    spark.appendChild(b); sbars.push(b);
+  }
+  function pushSpark(hot){
+    var first=sbars.shift(); spark.removeChild(first);
+    var b=document.createElement('span'); b.className='b'+(hot?' hot':'');
+    b.style.height=(3+Math.round(Math.random()*24))+'px';
+    spark.appendChild(b); sbars.push(b);
+  }
+
+  function emit(ev, isNew){
+    var tr = buildRow(ev);
+    if (isNew) tr.classList.add('is-new');
+    feed.insertBefore(tr, feed.firstChild);
+    while (feed.children.length > 9) feed.removeChild(feed.lastChild);
+    return tr;
+  }
+
+  var seed = [
+    makeEvent('Delete','Critical','FS01','Finance','\\Finance\\Q3\\budget_2026.xlsx','mchen','12:04:31'),
+    makeEvent('Update','High','FS01','HR','\\HR\\reviews\\jdoe_eval.docx','apatel','12:04:30'),
+    makeEvent('Create','Low','FS02','Projects','\\Projects\\atlas\\spec.md','bsmith','12:04:29'),
+    makeEvent('Delete','High','FS01','Legal','\\Legal\\contracts\\nda_acme.pdf','mchen','12:04:27'),
+    makeEvent('Rename','Medium','FS02','Shared','\\Shared\\report-final-v2.docx','klee','12:04:25'),
+    makeEvent('Update','Medium','FS01','Finance','\\Finance\\payroll\\sept.bak','svc_backup','12:04:22'),
+    makeEvent('Create','Low','FS02','Projects','\\Projects\\atlas\\notes.txt','bsmith','12:04:18'),
+    makeEvent('Update','Low','FS01','Engineering','\\Engineering\\src\\auth.cs','rwong','12:04:15')
+  ];
+  for (var s = seed.length - 1; s >= 0; s--) emit(seed[s], false);
+  select(seed[0], feed.firstChild);
+
+  $('banner').addEventListener('click', function(){ newCount=0; $('newcount').textContent='0'; $('banner').setAttribute('hidden',''); });
+
+  function tick(){
+    var ev = makeEvent();
+    emit(ev, true);
+    counts.events += 1; $('s-events').textContent = counts.events.toLocaleString();
+    counts[ev.action] += 1; $('n-'+ev.action).textContent = counts[ev.action].toLocaleString();
+    if (ev.susp){ counts.susp += 1; $('s-susp').textContent = counts.susp; counts.high += 1; $('s-high').textContent = counts.high; }
+    newCount += 1; $('newcount').textContent = newCount; $('banner').removeAttribute('hidden');
+    pushSpark(ev.risk === 'High' || ev.risk === 'Critical');
+  }
+
+  var timer = null;
+  function start(){ if(!timer) timer = setInterval(tick, 3500); $('prog').classList.remove('paused'); }
+  function stop(){ if(timer){ clearInterval(timer); timer=null; } $('prog').classList.add('paused'); }
+  if (!reduce) start();
+
+  var paused = reduce;
+  $('pauseBtn').addEventListener('click', function(){
+    paused = !paused;
+    if (paused){ stop(); $('pauseLbl').textContent='Resume'; $('pauseIco').innerHTML='<path d="M4 2.5l9 5.5-9 5.5z"/>'; }
+    else { start(); $('pauseLbl').textContent='Pause'; $('pauseIco').innerHTML='<rect x="3" y="2.5" width="3.4" height="11" rx="1"/><rect x="9.6" y="2.5" width="3.4" height="11" rx="1"/>'; }
+  });
+})();
+</script>
+</body>
+</html>

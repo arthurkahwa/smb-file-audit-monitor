@@ -1,0 +1,67 @@
+@page
+@{
+    ViewData["Title"] = "Ereignisse";
+    ViewData["Nav"] = "events";
+}
+@* Ereignisprotokoll (Issue #26): Daten kommen per REST (/api/events) und Live-Feed (/hubs/audit).
+   Alle Werte werden im Skript ausschließlich per textContent geschrieben, nie als HTML. *@
+
+<link rel="stylesheet" href="~/css/events.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>Ereignisse</h2>
+  <div class="ph-spacer"></div>
+  <span class="live" id="liveState" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="liveText">VERBINDE</span></span>
+</div>
+
+<form class="ev-filters" id="filters" aria-label="Filter">
+  <div class="fld"><label for="f-server">Server</label>
+    <select id="f-server"><option value="">Alle</option></select></div>
+  <div class="fld"><label for="f-share">Freigabe</label>
+    <select id="f-share"><option value="">Alle</option></select></div>
+  <div class="fld"><label for="f-action">Aktion</label>
+    <select id="f-action">
+      <option value="">Alle</option><option>Create</option><option>Update</option><option>Delete</option>
+      <option>Rename</option><option>PermissionChange</option><option>Move</option>
+    </select></div>
+  <div class="fld"><label for="f-attribution">Zuordnung</label>
+    <select id="f-attribution">
+      <option value="">Alle</option><option>Matched</option><option>Inferred</option><option>NoSubject</option><option>NoFsEvent</option>
+      <option>Ambiguous</option><option>Reconciled</option>
+    </select></div>
+  <div class="fld"><label for="f-from">Von</label><input id="f-from" type="datetime-local"></div>
+  <div class="fld"><label for="f-to">Bis</label><input id="f-to" type="datetime-local"></div>
+  <div class="fld"><label for="f-subject">Subjekt-Id (Pseudonym)</label>
+    <input id="f-subject" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></div>
+  <div class="fld act">
+    <button type="submit" class="ctrl">Anwenden</button>
+    <button type="reset" class="ctrl" id="resetBtn">Zurücksetzen</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="liveToggle" checked><span class="tk" aria-hidden="true"></span>Live-Aktualisierung</label>
+</form>
+
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+<div id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<div class="panel">
+  <div class="ph">Ereignisprotokoll</div>
+  <table id="events">
+    <caption class="sr-only">Dateizugriffe, neueste zuerst; die Zeilen sind per Tastatur auswählbar</caption>
+    <colgroup><col style="width:150px"><col style="width:120px"><col><col style="width:90px"><col style="width:120px"><col style="width:80px"><col style="width:110px"><col style="width:100px"></colgroup>
+    <thead><tr>
+      <th scope="col">Zeit</th><th scope="col">Aktion</th><th scope="col">Dateipfad</th><th scope="col">Server</th>
+      <th scope="col">Freigabe</th><th scope="col">Subjekt</th><th scope="col">Zuordnung</th><th scope="col">Risiko</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="ev-empty" id="emptyState" hidden>Keine Ereignisse für diese Filter.</div>
+  <div class="tfoot"><span id="countText">0 Zeilen</span><button type="button" class="ctrl" id="moreBtn" hidden>Ältere laden</button></div>
+</div>
+
+<section class="detail panel" id="detail" aria-labelledby="detailHead" hidden>
+  <div class="ph" id="detailHead">Details</div>
+  <div class="kv" id="detailBody"></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" integrity="sha384-mU1xC5yC2LldSW74Rj1Ax8wPiLw/28V5eh51uKJMlBbRVsOtUYd4xyzNsgIAJARB" crossorigin="anonymous"></script>
+<script src="~/js/events.js" asp-append-version="true"></script>

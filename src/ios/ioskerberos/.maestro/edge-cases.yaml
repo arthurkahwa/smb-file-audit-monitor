@@ -1,0 +1,95 @@
+# Edge case scenarios
+# Run: maestro test .maestro/edge-cases.yaml
+appId: local.lab.KerberosLogin
+name: Kerberos login edge cases
+tags:
+  - realm
+  - edge-case
+---
+- runScript: credentials.js
+
+- launchApp:
+    clearState: true
+    stopApp: true
+
+# Test 1: Special characters in username (should be rejected by server)
+- tapOn:
+    id: username
+- inputText: "user+special@chars"
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal
+
+# Test 2: Special characters in domain (should be rejected by server)
+- tapOn:
+    id: signOut
+
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: "special.domain+chars.com"
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal
+
+# Test 3: Invalid KDC host format (should be rejected by server)
+- tapOn:
+    id: signOut
+
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- tapOn:
+    id: kdcHost
+- inputText: "not-a-valid-ip"
+
+- tapOn:
+    id: signIn
+
+- extendedWaitUntil:
+    visible:
+      id: loginError
+    timeout: 10000
+- assertVisible: "Kerberos login failed"
+- assertNotVisible:
+    id: principal

@@ -1,0 +1,13 @@
+/* Server- und Freigabenseite (Issue #27): nur Ergänzungen zu theme.css, ausschließlich über dessen Variablen. */
+.fleet-alert{margin-bottom:12px;padding:12px 16px;border-radius:8px;color:var(--err);background:var(--err-bg);
+  border:1px solid var(--err);font-size:13.5px;font-weight:600}
+.fleet-alert[hidden],.ev-error[hidden],.ev-empty[hidden]{display:none}
+.fleet-alert ul{margin:6px 0 0;padding-left:18px;font-weight:400}
+.ev-error{margin-bottom:12px;padding:10px 14px;border-radius:8px;color:var(--err);background:var(--err-bg);font-size:13px}
+.ev-empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+.badge.b-neutral{color:var(--muted);background:var(--surface-2)} .badge.b-neutral .bd{background:var(--muted)}
+tr.row-critical td:first-child{box-shadow:inset 3px 0 0 var(--err)}
+tr.row-warning td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.c-sub{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.fleet-note{margin:10px 2px 0;font-size:12px;color:var(--muted)}
+td .ctrl{height:28px;font-size:12px}

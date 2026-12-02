@@ -1,0 +1,56 @@
+# Signs in to the lab realm through the UI and checks that a TGT was issued.
+# Credentials come from .maestro/credentials.js (gitignored; copy credentials.example.js).
+# Run: maestro test .maestro/login.yaml
+appId: local.lab.KerberosLogin
+name: Kerberos login succeeds
+tags:
+  - realm
+---
+- runScript: credentials.js
+
+- launchApp:
+    clearState: true
+    stopApp: true
+
+- tapOn:
+    id: username
+- inputText: ${output.krb.user}
+
+- tapOn:
+    id: domain
+- inputText: ${output.krb.realm}
+
+- tapOn:
+    id: password
+- inputText: ${output.krb.password}
+
+- runFlow:
+    when:
+      true: ${output.krb.kdc.length > 0}
+    commands:
+      - tapOn:
+          id: kdcHost
+      - inputText: ${output.krb.kdc}
+
+- tapOn:
+    id: signIn
+
+# iOS may offer to save the password after a successful login.
+- tapOn:
+    text: Not Now
+    optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: principal
+    timeout: 20000
+- assertVisible: Ticket-Granting Ticket
+- assertVisible: ${output.krb.user + '@' + output.krb.realm.toUpperCase()}
+- assertNotVisible:
+    id: loginError
+
+# Leave no TGT behind in the simulator's credential cache.
+- tapOn:
+    id: signOut
+- assertVisible:
+    id: signIn
