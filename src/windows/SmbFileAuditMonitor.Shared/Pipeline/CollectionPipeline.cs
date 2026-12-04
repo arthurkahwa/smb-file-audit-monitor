@@ -124,6 +124,14 @@ public sealed class CollectionPipeline : IReconciledEventSink
         EnqueueBacklog(e);
     }
 
+    /// <inheritdoc />
+    async ValueTask IReconciledEventSink.DeferAsync(LogicalFsEvent e, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var channel = _channel ?? throw new InvalidOperationException("Die Pipeline läuft nicht.");
+        await channel.Writer.WriteAsync(new RecoveredItem(e), ct).ConfigureAwait(false);
+    }
+
     /// <summary>Aktueller Zustand für Heartbeat und Alarme.</summary>
     public PipelineStatus GetStatus()
     {

@@ -21,6 +21,14 @@ public interface ISourceStartObserver
     /// <summary>Die Quelle <paramref name="key"/> liefert ab jetzt live.</summary>
     /// <param name="resumed">Das Abonnement setzt an einer gespeicherten Leseposition (Bookmark) fort.</param>
     void OnStarted(CaptureSourceKind kind, string key, bool resumed);
+
+    /// <summary>
+    /// Die Security-Quelle liefert live jeden Eintrag mit <c>RecordId &gt; <paramref name="recordId"/></c> (#64). Wird vor
+    /// <see cref="OnStarted"/> gemeldet, nur beim ersten Abonnement ohne Bookmark.
+    /// </summary>
+    void OnLiveBoundary(long recordId)
+    {
+    }
 }
 
 /// <summary>

@@ -149,6 +149,7 @@ public sealed class SaclVerifier(IAuditPolicyReader policy, ISaclReader sacl, Sa
     {
         uint folderMask = 0;
         uint childrenMask = 0;
+        uint subfolderMask = 0;
         var relevant = 0;
 
         foreach (var rule in rules)
@@ -161,6 +162,8 @@ public sealed class SaclVerifier(IAuditPolicyReader policy, ISaclReader sacl, Sa
                 folderMask |= mask;
             if (rule.ContainerInherit && rule.ObjectInherit && !rule.NoPropagateInherit)
                 childrenMask |= mask;
+            if (rule.ContainerInherit && !rule.NoPropagateInherit)
+                subfolderMask |= mask;
         }
 
         if (relevant == 0)
@@ -179,6 +182,12 @@ public sealed class SaclVerifier(IAuditPolicyReader policy, ISaclReader sacl, Sa
         if ((childrenMask & required) != required)
         {
             problems.Add($"SACL deckt die verlangten Rechte nicht für Unterordner und Dateien ab (Vererbung; fehlend: 0x{required & ~childrenMask:X}).");
+            ok = false;
+        }
+
+        if ((subfolderMask & SaclRequirements.DirectoryListMask) == 0)
+        {
+            problems.Add("SACL überwacht ListDirectory auf Unterordnern nicht (ContainerInherit); Ordner-Anlagen bleiben ohne Benutzer (#57).");
             ok = false;
         }
 

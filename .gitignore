@@ -1,6 +1,14 @@
+.env
+*.env
+secrets.json
 bin/
 obj/
-*.env
-.DS_Store
-xcuserdata/
-DerivedData/
+.playwright-mcp/
+.claude/worktrees/
+
+# Bereitstellungsmanifeste je Umgebung (Umgebungswerte, Vorlage src/windows/deploy/deployment.example.psd1)
+src/windows/deploy/deployment.*.psd1
+!src/windows/deploy/deployment.example.psd1
+
+# Ausgabe des Testkits (src/windows/deploy/README.md)
+/out/

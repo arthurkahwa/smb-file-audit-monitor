@@ -44,6 +44,25 @@ public sealed class AuditMetricsTests : IDisposable
         }
     }
 
+    // Spec 8.2 „dead-letter count“: Bestand offener Dead-Letter als Füllstand (Issue #30)
+    [Fact]
+    public void DeadLetterBestand_wirdAlsFuellstandBeobachtet_undFehltOhneQuelle()
+    {
+        _rec.Collect();
+        Assert.Empty(_rec.Of("smbaudit.deadletter.pending"));
+
+        _metrics.ObserveDeadLetterBacklog(() => 7);
+        _rec.Collect();
+
+        Assert.Contains("smbaudit.deadletter.pending", _rec.Instruments);
+        Assert.Equal(7, _rec.Of("smbaudit.deadletter.pending").Last().Value);
+
+        var count = _rec.Of("smbaudit.deadletter.pending").Count;
+        _metrics.ObserveDeadLetterBacklog(() => -1); // unbekannt
+        _rec.Collect();
+        Assert.Equal(count, _rec.Of("smbaudit.deadletter.pending").Count);
+    }
+
     [Fact]
     public async Task Writer_misstBatchgroesseUndLatenz_undStartetSpan()
     {
@@ -112,6 +131,21 @@ public sealed class AuditMetricsTests : IDisposable
         _ = sut.FlushAll();
 
         Assert.Equal(5, _rec.Sum("smbaudit.correlation.directory_timestamp_dropped"));
+    }
+
+    [Fact]
+    public void Korrelator_meldetVerworfeneUngepaarteLeseereignisseAlsZuwachs()
+    {
+        // #57: Volumen des Auflistens von Ordnern (SACL ListDirectory) sichtbar machen
+        var inner = new FakeCorrelator();
+        var sut = new MeteredCorrelator(inner, _metrics);
+
+        inner.DroppedReads = 3;
+        _ = sut.Drain();
+        inner.DroppedReads = 7;
+        _ = sut.FlushAll();
+
+        Assert.Equal(7, _rec.Sum("smbaudit.correlation.unpaired_reads_dropped"));
     }
 
     [Fact]
@@ -308,6 +342,10 @@ public sealed class AuditMetricsTests : IDisposable
         public long Dropped { get; set; }
 
         public long DroppedDirectoryTimestampUpdates => Dropped;
+
+        public long DroppedReads { get; set; }
+
+        public long DroppedUnpairedReads => DroppedReads;
 
         public int PendingCount => 0;
 

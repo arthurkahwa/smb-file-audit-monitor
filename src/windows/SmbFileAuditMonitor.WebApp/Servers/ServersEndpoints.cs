@@ -67,7 +67,7 @@ public static class ServersEndpoints
             return Problem(http, StatusCodes.Status400BadRequest, "Ungültige Änderung.");
         }
 
-        if (!await admin.UpdateServerAsync(id, dto, Actor(http), ct).ConfigureAwait(false))
+        if (!await admin.UpdateServerAsync(id, dto, Actor(http), SourceIp(http), ct).ConfigureAwait(false))
         {
             return Results.NotFound();
         }
@@ -84,7 +84,7 @@ public static class ServersEndpoints
             return Problem(http, StatusCodes.Status400BadRequest, "Ungültige Änderung.");
         }
 
-        if (!await admin.UpdateShareAsync(id, dto, Actor(http), ct).ConfigureAwait(false))
+        if (!await admin.UpdateShareAsync(id, dto, Actor(http), SourceIp(http), ct).ConfigureAwait(false))
         {
             return Results.NotFound();
         }
@@ -95,6 +95,8 @@ public static class ServersEndpoints
 
     private static bool ValidName(string? name) =>
         name is null || (!string.IsNullOrWhiteSpace(name) && name.Length <= MaxNameLength);
+
+    private static string? SourceIp(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
 
     private static string Actor(HttpContext http) => http.User.Identity?.Name is { Length: > 0 } name ? name : "unbekannt";
 

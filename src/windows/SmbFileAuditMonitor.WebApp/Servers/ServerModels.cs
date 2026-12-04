@@ -63,10 +63,10 @@ public interface IServerOverviewQuery
 public interface IServerAdmin
 {
     /// <summary>Ändert einen Server; <c>false</c>, wenn er nicht existiert.</summary>
-    Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, CancellationToken cancellationToken);
+    Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, string? sourceIp, CancellationToken cancellationToken);
 
     /// <summary>Ändert eine Freigabe; <c>false</c>, wenn sie nicht existiert.</summary>
-    Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, CancellationToken cancellationToken);
+    Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, string? sourceIp, CancellationToken cancellationToken);
 }
 
 /// <summary>Konfiguration Abschnitt <c>Servers</c>.</summary>

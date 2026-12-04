@@ -38,8 +38,8 @@
 | LDAPS certificate valid until | 2027-10-19 ✅ (CN=util01.lab.local, neue Enterprise-Root-CA `lab-UTIL01-CA` auf util01, Vorlage DomainController; alte CA `lab-DC01-CA` auf dc01 nicht mehr erreichbar) | `<date>` |
 | `FileAuditAdmins` exists | yes ✅ (angelegt 2026-10-19, 0 Mitglieder) | `<yes/no>` (`<n>` members) |
 | `SecurityAuditors` exists | yes ✅ (angelegt 2026-10-19, 0 Mitglieder) | `<yes/no>` (`<n>` members) |
-| Watcher service account | `svc-sfam-watcher` ✅ (Passwort in `src/.env`) | `<sAMAccountName>` |
-| Web app service account | `svc-sfam-web` ✅ (Passwort in `src/.env`) | `<sAMAccountName>` |
+| Watcher service account | gMSA `sfam-w-util01$` ✅ (je Dateiserver eigenes gMSA, nur UTIL01 abrufberechtigt; seit 2026-12-03, #37). Altes Konto `svc-sfam-watcher` ungenutzt | gMSA je Dateiserver |
+| Web app service account | gMSA `sfam-web$` ✅ (App-Pool, SPN `HTTP/auditapp.lab.local`). Altes Konto `svc-sfam-web` ungenutzt | gMSA |
 
 Erhoben 2026-10-19 per LDAPS vom Mac (`Administrator@lab.local`). ✅ **Uhrzeit:** util01 ging ~99 min vor; am 2026-10-19 per `Set-Date` korrigiert und auf NTP `de.pool.ntp.org` umgestellt — Abweichung danach ~1 ms.
 
@@ -56,7 +56,8 @@ Erhoben 2026-10-19 per LDAPS vom Mac (`Administrator@lab.local`). ✅ **Uhrzeit:
 |---|---|---|
 | Host | Docker container on Ubuntu | Native Windows Server |
 | `HostPlatform` | `Linux` | `Windows` |
-| Server / port | `util02.lab.local,1433` (192.168.2.70; bestehende Instanz, Container `953fec2bad22`) | `<host>,1433` |
+| Server / port | `util02.lab.local,1433` (192.168.2.70; Container `mssql`, Hostname `953fec2bad22`) | `<host>,1433` |
+| Authentication | **Integrated Security (Kerberos)** ✅ seit 2026-12-03: AD-Konto `svc-sql-util02`, SPNs `MSSQLSvc/util02.lab.local[:1433]`, Keytab im Volume, Container mit `--dns 192.168.2.71,192.168.2.1` und `--add-host` für `util01.lab.local`, `lab.local`, `LAB` neu erzeugt (`src/windows/deploy/lab/`). TLS-Zertifikat `CN=util02.lab.local` von `lab-UTIL01-CA` (bis 2028-12), `TrustServerCertificate=False`. sysadmin per Windows-Login: `LAB\Domain Admins`, `LAB\UTIL01$` (Automatisierung). SQL-Logins `sfam_*` nur noch für Mac/Altbestand | Integrated Security |
 | Product version | `16.0.4255.1` (CU25) | `<16.x.x>` |
 | **Edition** | Developer Edition (64-bit) | `<Edition>` |
 | **Editions match?** | `<yes/no>` | ⚠️ if no — Developer has Enterprise features; you can build what won't deploy |
@@ -133,11 +134,25 @@ Erhoben 2026-10-19 mit `collect-fileserver.ps1` per SSH (Ausgabe: `C:\ProgramDat
 | Shares | **`\\UTIL01\folderwatcher` → `C:\Shares\folderwatcher`** (Freigabe: Domain Admins Voll, Domain Users Ändern; NTFS: Domain Users Ändern), SACL Everyone/Erfolg/OI+CI auf Schreib-, Lösch-, Rechte- und Besitzänderungen (keine Lesezugriffe). Alt: `\\UTIL01\share` → `C:\Temp\share` ohne SACL, nicht überwacht | ✅ |
 | Erreichbarkeit SQL | `util02.lab.local:1433` ✅ — Ursache war DNS: A-Record `util02 → 192.168.2.70` fehlte in lab.local (angelegt inkl. PTR), und UTIL01 fragte zuerst den nicht antwortenden `192.168.2.69` (dc01); DNS-Client jetzt `127.0.0.1, 192.168.2.1`. `labsql.lab.local` existiert nicht | ✅ |
 
+#### Lab-Installation mit install-all.ps1 (#37, #22, 2026-12-03)
+
+Frische Installation nach Entfernen der manuellen Installation (Sicherung `C:\Temp\w37\backup-20261203-153051` auf UTIL01), als SYSTEM gestartet, Kit vom Branch `feature/37-installer`:
+
+- Web-App `https://auditapp.lab.local/` (A-Record auf 192.168.2.71, Zertifikat von `lab-UTIL01-CA`, SNI neben der Default Web Site), App-Pool unter `LAB\sfam-web$`; Watcher unter `LAB\sfam-w-util01$`; Datenbank per Kerberos.
+- Zweiter und dritter Lauf: „Keine Änderung“, Rauchprüfung bestanden. Deinstallation und Neuinstallation: bestanden.
+- Rauchtest `20261203-145259` (als `LAB\Administrator` über `\\UTIL01\folderwatcher`): bestanden, Dateioperationen `Matched`, Ordner `NoSubject` (#57).
+- Neustarttest `restart-20261203-145344` (Dienst unmittelbar nach zwei Schreibvorgängen gestoppt, Datei während des Stopps angelegt, gestartet, zwei weitere Dateien): kein Verlust, alle Dateien im Ledger, die während des Stopps angelegte als `Reconciled`. Zusätzlich je ein `Update`/`Reconciled` für die beiden Dateien vor dem Stopp (Duplikate wie bei #63/#64) und ein `Update`/`NoSubject` am Testordner.
+- Lab-Hinweis: `SeServiceLogonRight` auf UTIL01 wurde dabei kurzzeitig auf das gMSA reduziert und mit dem Stand vom 2026-12-01 wiederhergestellt (Ursache im Installer behoben).
+
 #### Ende-zu-Ende-Test des Watchers (#22, 2026-12-01)
 
 Build aus `develop` plus damals nicht committeten Änderungen.
 
 - Rauchtest, Lauf `20261201-142234`: bestanden, alle Dateioperationen `Matched`, Ordner-Anlagen `NoSubject` (#57).
+- Messung zu #57 (2026-12-02, UTIL01, temporärer Testordner `_sacltest-t1`, danach entfernt; die Freigaben-SACL blieb unverändert):
+  - Mit der bestehenden SACL (Write inkl. AppendData/AddSubdirectory, OI/CI) erzeugt `mkdir` über die UNC-Freigabe weder am neuen Ordner noch am Elternordner ein Ereignis (Option B bringt nichts, AddSubdirectory ist bereits abgedeckt).
+  - Mit einem zusätzlichen Eintrag Everyone/Erfolg/`ReadData` (ListDirectory), nur ContainerInherit, erzeugt jedes `mkdir` (`Directory.CreateDirectory` und `cmd mkdir`) ein 4656 am neuen Ordner mit Maske `0x100081` und dem Benutzer. Es folgt kein 4663.
+  - Folgen von Option C: Jedes Auflisten eines Ordners erzeugt ebenfalls 4656/4663 (`ReadData`). Der Korrelator müsste ein Lese-4656 als Beleg für eine Ordner-Anlage zulassen und ungepaarte Lese-Ereignisse unterdrücken, ohne `EnableReadAuditing` zu brechen. Das ist nicht umgesetzt; Entscheidung weiter offen (#57), Stand bleibt Option A (Ordner-Anlagen `NoSubject`).
 - SQL-Ausfall (TCP 1433 ausgehend blockiert) mit Dienstneustart, Lauf `restart-20261201-142442`: kein Verlust, alle 5 Dateien `Matched`.
 - Dabei entstanden zusätzliche `Reconciled`-Duplikate (Ids 2944–2947); Fehler ist offen.
 - Datei bei gestopptem Dienst angelegt: als `Reconciled` nachgetragen.
@@ -226,7 +241,7 @@ If this is the same person for both, or if it changes, update this table so it r
 | Divergence | Consequence | Mitigation |
 |---|---|---|
 | Dev SQL on Linux, prod on Windows | Integrated Security, real TLS certs, and the prod audit path are **never exercised in the lab** | Verify on the Windows host before go-live (promotion checklist, spec 0.7) |
-| Mac uses SQL auth; prod uses Integrated Security | The SQL auth path is not rehearsed | Verify on the Windows lab host |
+| Mac uses SQL auth; prod uses Integrated Security | Only the Mac uses SQL auth; the lab services and installer use Integrated Security (Kerberos) since 2026-12-03 | — |
 | Lab uses `TrustServerCertificate=true` | Certificate problems are **invisible** in the lab | Prod must use `false` + a real cert; test explicitly |
 | `LocalDev` disables Negotiate | SSO untested on the Mac | Exercised on the Windows lab host |
 | No independent digest/audit custodian (D5–D7, D9) | Ledger/audit is not tamper-evident against the 2 administrators who hold combined access | Accepted for this org's size; scope of the guarantee stated precisely in spec 10.11 and the DPIA, not silently assumed |

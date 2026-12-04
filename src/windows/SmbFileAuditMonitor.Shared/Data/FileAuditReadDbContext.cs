@@ -40,6 +40,8 @@ public sealed class FileAuditReadDbContext : DbContext
 
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
+    public DbSet<JwtRevocationRecord> JwtRevocations => Set<JwtRevocationRecord>();
+
     public DbSet<DataSubjectRequest> DataSubjectRequests => Set<DataSubjectRequest>();
 
     public DbSet<RetentionPolicy> RetentionPolicies => Set<RetentionPolicy>();

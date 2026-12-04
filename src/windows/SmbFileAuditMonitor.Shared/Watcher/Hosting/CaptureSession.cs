@@ -131,7 +131,7 @@ public sealed class CaptureSessionFactory(CaptureServices services) : ICaptureSe
 /// Eine Erfassungssitzung: Quellen je überwachter Freigabe und Security-Log, Pipeline mit Recovery, Reconciliation über
 /// die Pipeline als Senke, Coverage-Führung, Journal-Erzeuger und Scrubber.
 /// </summary>
-internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
+internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver, ILiveBoundarySource
 {
     private const string SecurityKey = "security";
 
@@ -151,6 +151,8 @@ internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
     private readonly Lock _lock = new();
     private readonly Dictionary<int, (long? Before, long? After)> _reconciled = [];
     private IReadOnlyCollection<int> _covered = [];
+    private LiveBoundary? _liveBoundary;
+    private bool _boundaryClosed;
 
     public CaptureSession(CaptureServices services, CaptureSessionContext context)
     {
@@ -165,7 +167,13 @@ internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
         var decoder = new ActionDecoder();
         IEventCoalescer coalescer = new EventCoalescer(_normalizer, platform.PathExistence, services.Coalescer, clock,
             _origins.SameShare, platform.FileIdentityProvider);
-        ICorrelator correlator = new Correlator(_normalizer, decoder, context.Correlator, clock);
+        // #57: Ungepaartes Lesen auf Ordnern (Auflisten) immer, auf Dateien ohne Lese-Überwachung der Freigabe verwerfen.
+        // Im Zweifel (Freigabe nicht auflösbar) gilt die Freigabe als lese-überwacht: das Lesen bleibt erhalten
+        var notReadAudited = shares.Monitored.Where(s => !s.EnableReadAuditing).Select(s => s.ShareId).ToHashSet();
+        var reads = new UnpairedReadPolicy(
+            key => !_origins.TryResolve(key, out var origin) || !notReadAudited.Contains(origin.MonitoredShareId),
+            platform.PathExistence.IsDirectory);
+        ICorrelator correlator = new Correlator(_normalizer, decoder, context.Correlator, clock, reads);
         if (services.Metrics is { } metrics)
         {
             // #54: Coalescing-Quote, Trefferquote, „% NoSubject“ und verworfene Ordner-Zeitstempel (Spec Component 8.2)
@@ -199,7 +207,7 @@ internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
         _backfill = new RecordingBackfillSource(platform.CreateBackfillSource(), IsInScope);
         _reconciler = new ReconciliationScanner(_normalizer, decoder, platform.DirectoryScanner, services.Hasher,
             services.Baselines, services.Coverage, _backfill, _pipeline, services.RunRecorder, clock,
-            services.Reconciliation, context.Correlator);
+            services.Reconciliation, context.Correlator, liveBoundary: this);
         _scrubber = new LogScrubber(services.Journal, services.LedgerConfirmer, platform.EventLogMaintenance,
             services.ScrubRecorder, services.ScrubAlerts, services.Spool, services.Scrub, clock);
     }
@@ -210,6 +218,28 @@ internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
         if (kind == CaptureSourceKind.Security)
             _journal.OnSubscribed(resumed);
         _live.OnStarted(kind, key, resumed);
+    }
+
+    /// <inheritdoc />
+    public LiveBoundary? Current
+    {
+        get
+        {
+            lock (_lock)
+                return _liveBoundary;
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnLiveBoundary(long recordId)
+    {
+        // Nur bis zum ersten Abgleich: danach ist der Beginn verbraucht und darf nicht mehr wandern. Ein Löschen des
+        // Protokolls (neue RecordId-Epoche) behandelt der Scanner über den Watermark (Logende unter Watermark: ab 0).
+        lock (_lock)
+        {
+            if (!_boundaryClosed)
+                _liveBoundary = new LiveBoundary(recordId, _services.Clock.GetUtcNow().UtcDateTime);
+        }
     }
 
     public Task<PipelineShutdownReport> RunAsync(CancellationToken stoppingToken) => _pipeline.RunAsync(stoppingToken);
@@ -248,6 +278,12 @@ internal sealed class CaptureSession : ICaptureSession, ISourceStartObserver
         {
             _covered = coveredShareIds.ToList();
             MarkReplayedLocked();
+        }
+        // Der Live-Beginn gilt nur für den ersten Abgleich dieser Sitzung
+        lock (_lock)
+        {
+            _boundaryClosed = true;
+            _liveBoundary = null;
         }
         _coverage.Arm();
     }

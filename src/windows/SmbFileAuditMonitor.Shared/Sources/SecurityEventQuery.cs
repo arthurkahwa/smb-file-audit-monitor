@@ -12,11 +12,23 @@ public static class SecurityEventQuery
     /// <summary>Detaillierte Dateifreigabe-Prüfung (Client-IP-Anreicherung, Spec 3b.4 Punkt 7).</summary>
     public const int ShareAccessEventId = 5145;
 
-    /// <summary>Erzeugt den XPath-Filter.</summary>
+    /// <summary>Ereignis „Das Überwachungsprotokoll wurde gelöscht“.</summary>
+    public const int LogClearedEventId = 1102;
+
+    /// <summary>
+    /// Erzeugt den XPath-Filter des Live-Abonnements. Er enthält nie eine RecordId-Grenze: Auf Windows Server 2016
+    /// liefert ein Abonnement mit <c>EventRecordID</c> im Filter keine neuen Ereignisse (gemessen auf util01, #64). Die
+    /// Startposition setzt die Quelle über ein Bookmark.
+    /// </summary>
     /// <param name="includeShareAccess">Ob zusätzlich 5145 abonniert wird.</param>
-    public static string Build(bool includeShareAccess)
+    /// <param name="includeLogCleared">Ob zusätzlich 1102 („Protokoll gelöscht“) abonniert wird (Neustart nach Löschen, #64).</param>
+    public static string Build(bool includeShareAccess, bool includeLogCleared = false)
     {
-        var ids = includeShareAccess ? [.. FileSystemEventIds, ShareAccessEventId] : FileSystemEventIds;
+        IEnumerable<int> ids = FileSystemEventIds;
+        if (includeShareAccess)
+            ids = ids.Append(ShareAccessEventId);
+        if (includeLogCleared)
+            ids = ids.Append(LogClearedEventId);
         return "*[System[(" + string.Join(" or ", ids.Select(id => FormattableString.Invariant($"EventID={id}"))) + ")]]";
     }
 

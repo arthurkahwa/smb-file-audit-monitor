@@ -418,6 +418,22 @@ BEGIN
     );
 END
 
+-- JwtRevocations — serverseitige JWT-Sperrliste der Web-App (Issue #71). Übersteht Neustarts der Web-App.
+-- RevocationKind: Token (Schlüssel = jti) oder User (Schlüssel = Anmeldename in Großschreibung, gilt für alle bis
+-- RevokedOn ausgestellten Token). Abgelaufene Zeilen (ExpiresOn) löscht die Web-App beim Laden; höchstens 24 h für User.
+IF OBJECT_ID('dbo.JwtRevocations', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.JwtRevocations
+    (
+        RevocationKind NVARCHAR(10) NOT NULL CONSTRAINT CK_JwtRevocations_Kind CHECK (RevocationKind IN (N'Token', N'User')),
+        RevocationKey NVARCHAR(256) NOT NULL,
+        RevokedOn DATETIME2(3) NOT NULL,
+        ExpiresOn DATETIME2(3) NOT NULL,
+        CONSTRAINT PK_JwtRevocations PRIMARY KEY (RevocationKind, RevocationKey)
+    );
+    CREATE NONCLUSTERED INDEX IX_JwtRevocations_ExpiresOn ON dbo.JwtRevocations(ExpiresOn);
+END
+
 -- ============================================================================
 -- Step 4: GDPR tables
 -- ============================================================================
@@ -508,7 +524,10 @@ BEGIN
         TrainingEventCount INT NOT NULL,
         Accuracy FLOAT NOT NULL,                            -- 0.0 - 1.0
         ModelFilePath NVARCHAR(MAX) NOT NULL,               -- path to .zip model file
-        IsActive BIT NOT NULL DEFAULT 0
+        IsActive BIT NOT NULL DEFAULT 0,
+        -- SHA-256 (hex) von model.zip und meta.json: vor dem Laden geprüft (Issue #70, Sicherheitsbefund)
+        ModelSha256 CHAR(64) NULL,
+        MetaSha256 CHAR(64) NULL
     );
 
     -- A UNIQUE CONSTRAINT cannot carry a WHERE clause in T-SQL; it must be a
@@ -697,6 +716,8 @@ BEGIN
     GRANT INSERT, UPDATE ON dbo.MonitoredServers TO role_webapp;
     GRANT INSERT, UPDATE, DELETE ON dbo.MonitoredShares TO role_webapp;
     GRANT INSERT, UPDATE ON dbo.MlModelMetadata TO role_webapp;
+    -- ML-Bewertung zentral in der Web-App (Issue #70): nur INSERT, Ledger FileAuditEvents bleibt unberührt
+    GRANT INSERT ON dbo.FileAuditEventScores TO role_webapp;
     GRANT INSERT ON dbo.LedgerVerificationRecords TO role_webapp;
     GRANT INSERT ON dbo.AppAuditLog TO role_webapp;
     GRANT INSERT, UPDATE ON dbo.DataSubjectRequests TO role_webapp;
@@ -727,6 +748,10 @@ GRANT VIEW LEDGER CONTENT TO role_webapp;
 -- Issue #31: Einstellungsseite liest und ändert dbo.AppSettings. Idempotent, auch für bestehende Rollen.
 IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'role_webapp' AND type = 'R')
     GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.AppSettings TO role_webapp;
+
+-- Issue #71: JWT-Sperrliste. Idempotent, auch für bestehende Rollen.
+IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'role_webapp' AND type = 'R')
+    GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.JwtRevocations TO role_webapp;
 
 -- ============================================================================
 -- Step 8: Create stored procedures

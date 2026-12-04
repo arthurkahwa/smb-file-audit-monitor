@@ -40,7 +40,8 @@ public sealed class CaptureSessionTests : IDisposable
 
     public void Dispose() => _stop.Dispose();
 
-    private ICaptureSession Create(bool zweiFreigaben = false, int coalesceWindowMs = 50, AuditMetrics? metrics = null)
+    private ICaptureSession Create(bool zweiFreigaben = false, int coalesceWindowMs = 50, AuditMetrics? metrics = null,
+        int correlationGraceMs = 400)
     {
         var subjects = new SubjectPseudonymizer(new SubjectKeyHasher(new byte[32]), _pending, TimeProvider.System, TimeSpan.FromHours(1));
         var services = new CaptureServices
@@ -66,10 +67,10 @@ public sealed class CaptureSessionTests : IDisposable
             CoverageLag = TimeSpan.FromMilliseconds(50),
             Metrics = metrics,
         };
-        return new CaptureSessionFactory(services).Create(Context(zweiFreigaben));
+        return new CaptureSessionFactory(services).Create(Context(zweiFreigaben, correlationGraceMs));
     }
 
-    private static CaptureSessionContext Context(bool zweiFreigaben = false)
+    private static CaptureSessionContext Context(bool zweiFreigaben = false, int correlationGraceMs = 400)
     {
         var registry = new FakeWatcherRegistry();
         registry.Rows.Add(new MonitoredShareRow(10, @"\\FS01\Finance", null, "Finance", true, false, true, null, null, false));
@@ -78,7 +79,7 @@ public sealed class CaptureSessionTests : IDisposable
         var shares = new ShareConfigLoader(registry, new StaticMapShareResolver(
                 [KeyValuePair.Create("Finance", Root), KeyValuePair.Create("Projekte", Root2)]))
             .LoadAsync(Guid.NewGuid(), CancellationToken.None).GetAwaiter().GetResult();
-        return new CaptureSessionContext(1, "FS01", shares, new CorrelatorOptions(200, 400));
+        return new CaptureSessionContext(1, "FS01", shares, new CorrelatorOptions(200, correlationGraceMs));
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 5_000)
@@ -103,6 +104,65 @@ public sealed class CaptureSessionTests : IDisposable
         await live.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(["fs:10", "security"], _platform.Started.Order(StringComparer.Ordinal));
 
+        await _stop.CancelAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task ReconciliationSpieltNurBisZumGemeldetenLiveBeginnNach()
+    {
+        // #64: Das Live-Abonnement liefert alles hinter dem gemeldeten Beginn; Nachspielen endet dort
+        _coverage.Put(new ShareCoverage(10, 100, DateTime.UtcNow.AddMinutes(-6), null, null, 0));
+        _platform.Backfill.Extent = new SecurityLogExtent(1, 120);
+        _platform.LiveBoundaryRecordId = 110;
+        await using var session = Create();
+        var run = session.RunAsync(_stop.Token);
+        await session.WhenLiveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(await session.ReconcileAsync(Context().Shares.Monitored.Single(), CancellationToken.None));
+
+        Assert.Equal(110, _platform.Backfill.RequestedUpTo);
+        await _stop.CancelAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task LiveBeginnNachDemErstenAbgleich_wirdIgnoriert()
+    {
+        // Nach ArmCoverage ist der Beginn verbraucht; eine spätere Meldung (Neustart der Quelle) darf nichts verschieben
+        _coverage.Put(new ShareCoverage(10, 100, DateTime.UtcNow.AddMinutes(-6), null, null, 0));
+        _platform.Backfill.Extent = new SecurityLogExtent(1, 120);
+        await using var session = Create();
+        var run = session.RunAsync(_stop.Token);
+        await session.WhenLiveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        session.ArmCoverage([10]);
+
+        _platform.LastObserver!.OnLiveBoundary(110);
+        Assert.True(await session.ReconcileAsync(Context().Shares.Monitored.Single(), CancellationToken.None));
+
+        Assert.Equal(120, _platform.Backfill.RequestedUpTo);
+        await _stop.CancelAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task LogGeloeschtNachErstemAbgleich_neueEpocheWirdAbSatz0NachgespieltPlusLeer()
+    {
+        // Alte Epoche: Watermark 100. Nach dem Löschen beginnen die RecordIds neu (Logende 5)
+        _coverage.Put(new ShareCoverage(10, 100, DateTime.UtcNow.AddMinutes(-6), null, null, 0));
+        _platform.Backfill.Extent = new SecurityLogExtent(1, 104);
+        await using var session = Create();
+        var run = session.RunAsync(_stop.Token);
+        await session.WhenLiveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(await session.ReconcileAsync(Context().Shares.Monitored.Single(), CancellationToken.None));
+        session.ArmCoverage([10]);
+
+        _platform.Backfill.Extent = new SecurityLogExtent(1, 5);
+        _platform.LastObserver!.OnLiveBoundary(1);
+        Assert.True(await session.ReconcileAsync(Context().Shares.Monitored.Single(), CancellationToken.None));
+
+        Assert.Equal(0, _platform.Backfill.RequestedAfter);
+        Assert.Equal(5, _platform.Backfill.RequestedUpTo);
         await _stop.CancelAsync();
         await run;
     }
@@ -207,8 +267,10 @@ public sealed class CaptureSessionTests : IDisposable
     {
         _platform.Identities[$@"{Root}\a.txt"] = 1;
         _platform.Identities[ziel] = zielId;
-        // Breites Fenster: Die Paarung darf nicht von der Laufzeit zwischen den beiden Einspeisungen abhängen
-        await using var session = Create(zweiFreigaben: true, coalesceWindowMs: 60_000);
+        // Breites Fenster: Die Paarung darf nicht von der Laufzeit zwischen den beiden Einspeisungen abhängen.
+        // Wie im Betrieb (WatcherServiceSettings.Validate) ist die Nachlaufzeit länger als das Coalescing-Fenster:
+        // sonst verfiele das DELETE-Ereignis als NoFsEvent, bevor der Coalescer die FSW-Ereignisse freigibt (#64)
+        await using var session = Create(zweiFreigaben: true, coalesceWindowMs: 60_000, correlationGraceMs: 120_000);
         var run = session.RunAsync(_stop.Token);
         await session.WhenLiveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -351,8 +413,15 @@ public sealed class CaptureSessionTests : IDisposable
         {
             lock (Started)
                 Started.Add(key);
+            LastObserver = observer;
+            if (kind == CaptureSourceKind.Security && LiveBoundaryRecordId is { } boundary)
+                observer.OnLiveBoundary(boundary);
             observer.OnStarted(kind, key, resumed: false);
         }
+
+        public long? LiveBoundaryRecordId { get; set; }
+
+        public ISourceStartObserver? LastObserver { get; private set; }
     }
 
     private sealed class StartingFs(FakeFsSource inner, Action started) : IRawFsEventSource

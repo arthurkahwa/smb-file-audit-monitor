@@ -1,6 +1,6 @@
 # SMB File Audit Monitor
 
-![Status](https://img.shields.io/badge/Status-Real%20Running%20Code-green) ![Status](https://img.shields.io/badge/Status-Work%20In%20Progress-yellow)
+![Release](https://img.shields.io/badge/Release-1.0.0-blue) ![Status](https://img.shields.io/badge/Status-Lab%20validated-green) ![Production](https://img.shields.io/badge/Production-not%20yet%20deployed-lightgrey)
 
 > Real-time Active Directory file auditing with ML-driven anomaly detection, a SignalR-powered web console, and a native iPad companion.
 
@@ -8,7 +8,7 @@
 ![C# 14](https://img.shields.io/badge/C%23-14-239120?logo=csharp&logoColor=white)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-iPadOS%2017%2B-007AFF?logo=apple&logoColor=white)
-![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
+![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-CC2927?logo=microsoftsqlserver&logoColor=white)
 ![ML.NET](https://img.shields.io/badge/ML.NET-Anomaly%20%7C%20Risk%20%7C%20Forecast-8A2BE2)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20Server%20%7C%20iPadOS-2F2F2F)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -78,10 +78,10 @@ The Watcher service also scrubs already-ingested entries from the Windows Securi
 
 | Category | Technology | Purpose |
 |---|---|---|
-| Backend runtime | .NET 8 (LTS), C# 12 | Shared library, Watcher, Web App |
+| Backend runtime | .NET 10, C# 14 | Shared library, Watcher, Web App |
 | Web framework | ASP.NET Core | REST API, Razor Pages, SignalR |
 | ORM | Entity Framework Core | SQL Server access and migrations |
-| Database | MS SQL Server 2019+ | Authoritative audit store |
+| Database | MS SQL Server 2022 (Ledger tables) | Authoritative audit store |
 | Machine learning | ML.NET, ML.TimeSeries, Extensions.ML | Anomaly, risk, forecasting |
 | Real-time transport | ASP.NET Core SignalR | Push events to web + iPad |
 | Web auth | Negotiate (Kerberos/NTLM) | Browser SSO for admins |
@@ -412,22 +412,36 @@ sequenceDiagram
 
 ## Status / Roadmap
 
-This repository currently contains the design specification for the platform. **No implementation code has been published yet.**
+**Release 1.0.0** is feature-complete for the agreed scope and has been validated in a lab environment (Active Directory domain controller, file server and web host on Windows Server, SQL Server 2022 on Linux). It has **not yet been deployed to a production environment**. Some features from the original design differ from the code: the correlation engine does not use a naive path-and-time-window match, and the ledger stores only a pseudonymous subject id.
 
-| Milestone | Scope | Status |
+| Area | Scope | Status |
 |---|---|---|
-| M1 — Shared library | Models, DTOs, `AuditDbContext`, EF migrations, `init-database.sql` | Planned |
-| M2 — ML library | Interfaces, training pipelines, prediction services | Planned |
-| M3 — Watcher Service | FileSystemWatcher pool, event log correlation, batched writer, scrubber | Planned |
-| M4 — Web App backend | Dual auth (Negotiate + JWT), REST API, SignalR hub | Planned |
-| M5 — Web UI | Dashboard, shares page, ML insights, event log management | Planned |
-| M6 — iPad App | Login, live feed, shares, ML insights, event log, settings | Planned |
-| M7 — Operations | Serilog, install script, deployment guide, config reference | Planned |
-| M8 — Hardening | Performance (100 ev/s target), resilience tests, scrub-safety tests | Planned |
+| Watcher Service | Correlation engine, durable spool, reconciliation, read detection via SACL | Released in 1.0.0 |
+| Ledger database | SQL Server 2022 ledger tables, pseudonymisation, idempotent migrations | Released in 1.0.0 |
+| Web App | Dual auth (Negotiate + JWT), REST API, SignalR, console pages | Released in 1.0.0 (dashboard defects tracked) |
+| ML scoring | Anomaly and risk scoring, training, scheduling | Released in 1.0.0 |
+| iPad App | JWT login, live feed, event log, offline cache | Released in 1.0.0 |
+| Installer | Unattended install with gMSA accounts, smoke check, rollback, uninstall | Released in 1.0.0 |
+| Tests | Unit, integration, E2E, load and soak tests | Released in 1.0.0 |
+| Phase 2 | Verifiable ledger proofs, alerting, GDPR reports, self-service view, watcher failover | Planned |
+
+### Test Results (lab, release 1.0.0)
+
+- Build with warnings as errors: 0 warnings, 0 errors. Unit, integration and E2E suites plus 402 installer tests pass.
+- Fresh unattended install, second run reports no change, smoke test and restart test without event loss.
+- Throughput 20 events/s for 5 minutes and 100 events/s for 10 minutes: no lost events.
+- Two-hour soak at 100 events/s (720,000 operations): no lost events, 11 duplicate ledger rows; known memory sawtooth of the watcher.
+
+### Known Limitations
+
+- Duplicate ledger rows can appear after a service restart or under long load; no events are lost.
+- At 100 events/s the on-disk spool temporarily exceeds the 1,000-entry target.
+- Parts of the web dashboard (ML figures, live feed, two menu entries) and authenticated E2E/API load tests are still open.
+- Only a single file server has been tested; key sharing for further file servers is not automated yet.
 
 ### Non-Functional Targets
 
-- Sustained throughput of **100 events/second** through the Watcher pipeline.
+- Sustained throughput of **100 events/second** through the Watcher pipeline (verified for 2 hours in the lab, with the limitations above).
 - ML real-time scoring adds **under 50 ms per event**.
 - **Zero silent event loss**: in-memory failover for up to 10,000 events when SQL is unreachable.
 - Event Log scrubbing is **match-guaranteed** — entries without a confirmed SQL match are never removed.

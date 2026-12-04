@@ -117,29 +117,29 @@ public sealed class AuthHardeningTests
     }
 
     [Fact]
-    public void Sperrliste_sperrt_einzelnes_Token_bis_zu_dessen_Ablauf()
+    public async Task Sperrliste_sperrt_einzelnes_Token_bis_zu_dessen_Ablauf()
     {
         var time = new MutableTimeProvider(Start);
-        var sut = new JwtRevocationList(time);
+        var sut = new JwtRevocationList(new InMemoryJwtRevocationStore(), time, NullLogger<JwtRevocationList>.Instance);
 
-        Assert.False(sut.IsRevoked("a", "anna", Start));
-        sut.Revoke("a", Start.AddHours(1));
+        Assert.False(await sut.IsRevokedAsync("a", "anna", Start, CancellationToken.None));
+        await sut.RevokeAsync("a", Start.AddHours(1), CancellationToken.None);
 
-        Assert.True(sut.IsRevoked("a", "anna", Start));
-        Assert.False(sut.IsRevoked("b", "anna", Start));
+        Assert.True(await sut.IsRevokedAsync("a", "anna", Start, CancellationToken.None));
+        Assert.False(await sut.IsRevokedAsync("b", "anna", Start, CancellationToken.None));
     }
 
     [Fact]
-    public void Sperrliste_sperrt_alle_frueher_ausgestellten_Token_eines_Benutzers()
+    public async Task Sperrliste_sperrt_alle_frueher_ausgestellten_Token_eines_Benutzers()
     {
         var time = new MutableTimeProvider(Start);
-        var sut = new JwtRevocationList(time);
+        var sut = new JwtRevocationList(new InMemoryJwtRevocationStore(), time, NullLogger<JwtRevocationList>.Instance);
 
-        sut.RevokeUser("Anna");
+        await sut.RevokeUserAsync("Anna", CancellationToken.None);
 
-        Assert.True(sut.IsRevoked("x", "anna", Start.AddMinutes(-5)));
-        Assert.False(sut.IsRevoked("x", "anna", Start.AddMinutes(5)));
-        Assert.False(sut.IsRevoked("x", "olaf", Start.AddMinutes(-5)));
+        Assert.True(await sut.IsRevokedAsync("x", "anna", Start.AddMinutes(-5), CancellationToken.None));
+        Assert.False(await sut.IsRevokedAsync("x", "anna", Start.AddMinutes(5), CancellationToken.None));
+        Assert.False(await sut.IsRevokedAsync("x", "olaf", Start.AddMinutes(-5), CancellationToken.None));
     }
 
     private static FakeLdapAuthenticator Ldap() => new FakeLdapAuthenticator()

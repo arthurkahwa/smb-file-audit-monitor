@@ -8,7 +8,7 @@
 USE FileAuditDb;
 GO
 
-DECLARE @Today DATE = CAST(SYSDATOFFSET() AT TIME ZONE 'UTC' AS DATE);
+DECLARE @Today DATE = CAST(SYSUTCDATETIME() AS DATE);
 DECLARE @Cutoff DATE = DATEADD(MONTH, 24, @Today);
 DECLARE @Month DATE;
 DECLARE @Partitions INT = (SELECT COUNT(*) FROM sys.partition_range_values prv
@@ -43,6 +43,7 @@ BEGIN
     BEGIN
         DECLARE @boundary NVARCHAR(20) = FORMAT(@Month, 'yyyy-MM-dd');
         DECLARE @sql NVARCHAR(100) = N'ALTER PARTITION FUNCTION pf_FileAuditEvents_Monthly() SPLIT RANGE (N''' + @boundary + ''');';
+        ALTER PARTITION SCHEME ps_FileAuditEvents_Monthly NEXT USED [PRIMARY];
         EXEC sp_executesql @sql;
         PRINT N'Partitiongrenze hinzugefuegt: ' + @boundary;
     END

@@ -31,6 +31,9 @@ public sealed class EventLogSecurityEventSource : ISecurityEventSource
     private readonly ISourceStartObserver? _started;
     private readonly string _key;
     private EventBookmark? _bookmark;
+    private EventBookmark? _startBookmark;
+    private bool _startSet;
+    private LogClearGuard? _clearGuard;
 
     /// <summary>Erzeugt die Quelle; das Abonnement entsteht erst beim Lesen.</summary>
     /// <param name="parser">Parser für das Ereignis-XML.</param>
@@ -68,6 +71,20 @@ public sealed class EventLogSecurityEventSource : ISecurityEventSource
             using var record = e.EventRecord;
             if (record is null)
                 return;
+            if (record.Id == SecurityEventQuery.LogClearedEventId)
+            {
+                if (_clearGuard is not { } guard || record.TimeCreated is not { } created
+                    || !guard.ShouldReset(created.ToUniversalTime()))
+                    return;
+                // Protokoll gelöscht: RecordIds beginnen neu, alte Grenze und Bookmark sind ungültig. Neustart hinter dem
+                // 1102-Eintrag selbst (erster des neuen Protokolls) inklusive bereits geschriebener Einträge, ohne Lücke.
+                Volatile.Write(ref _bookmark, null);
+                Volatile.Write(ref _startBookmark, record.Bookmark);
+                _startSet = true;
+                _started?.OnLiveBoundary(record.RecordId ?? 0);
+                queue.Fail(new InvalidOperationException("Security-Protokoll wurde gelöscht"));
+                return;
+            }
             try
             {
                 // Blockiert bei vollem Puffer: das Security-Log ist der durable Puffer (Backpressure)
@@ -84,9 +101,26 @@ public sealed class EventLogSecurityEventSource : ISecurityEventSource
             }
         }
 
-        var query = new EventLogQuery(SecurityEventQuery.LogName, PathType.LogName, SecurityEventQuery.Build(_includeShareAccess));
+        // Erstes Abonnement (#64): Logende ermitteln und dahinter inklusive bereits geschriebener Einträge lesen. So gibt es
+        // zwischen Reconciliation (bis zu dieser Grenze) und Live weder Lücke noch Überlappung, auch nicht für verzögert
+        // geschriebene Einträge mit älterem Zeitstempel. Die Grenze ist ein Bookmark, kein RecordId-Filter: Ein
+        // Abonnement mit EventRecordID im XPath liefert keine neuen Ereignisse (gemessen auf util01).
+        // Ein Neustart ohne Bookmark verwendet dieselbe Grenze weiter (sonst entstünde eine Lücke zur Reconciliation).
+        if (!_startSet)
+        {
+            var (boundary, recordId) = NewestRecord(ct);
+            Volatile.Write(ref _startBookmark, boundary);
+            _startSet = true;
+            if (recordId is { } id)
+                _started?.OnLiveBoundary(id);
+        }
         var resumeFrom = Volatile.Read(ref _bookmark);
-        using var watcher = new EventLogWatcher(query, resumeFrom, readExistingEvents: resumeFrom is not null);
+        var startFrom = resumeFrom ?? Volatile.Read(ref _startBookmark);
+        _clearGuard ??= new LogClearGuard(DateTime.UtcNow);
+        var query = new EventLogQuery(SecurityEventQuery.LogName, PathType.LogName,
+            SecurityEventQuery.Build(_includeShareAccess, includeLogCleared: true));
+        // Mit Bookmark alle Einträge dahinter (auch bereits geschriebene); ohne (leeres Protokoll) nur neue Ereignisse
+        using var watcher = new EventLogWatcher(query, startFrom, readExistingEvents: startFrom is not null);
         watcher.EventRecordWritten += OnRecord;
         try
         {
@@ -106,5 +140,15 @@ public sealed class EventLogSecurityEventSource : ISecurityEventSource
             watcher.EventRecordWritten -= OnRecord;
             queue.Complete();
         }
+    }
+
+    /// <summary>Bookmark und RecordId des neuesten Eintrags im Security-Log (beliebiger Typ); <c>null</c> bei leerem Log.</summary>
+    private static (EventBookmark? Bookmark, long? RecordId) NewestRecord(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var reader = new EventLogReader(
+            new EventLogQuery(SecurityEventQuery.LogName, PathType.LogName, "*") { ReverseDirection = true });
+        using var record = reader.ReadEvent();
+        return (record?.Bookmark, record?.RecordId);
     }
 }

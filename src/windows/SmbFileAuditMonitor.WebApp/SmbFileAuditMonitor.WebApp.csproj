@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SmbFileAuditMonitor.Shared\SmbFileAuditMonitor.Shared.csproj" />
+    <ProjectReference Include="..\SmbFileAuditMonitor.ML\SmbFileAuditMonitor.ML.csproj" />
   </ItemGroup>
 
   <ItemGroup>

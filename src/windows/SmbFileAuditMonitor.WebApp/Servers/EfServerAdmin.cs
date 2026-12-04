@@ -12,7 +12,7 @@ namespace SmbFileAuditMonitor.WebApp.Servers;
 public sealed class EfServerAdmin(FileAuditReadDbContext db) : IServerAdmin
 {
     /// <inheritdoc />
-    public async Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, CancellationToken cancellationToken)
+    public async Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, string? sourceIp, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dto);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -25,13 +25,13 @@ public sealed class EfServerAdmin(FileAuditReadDbContext db) : IServerAdmin
             return false;
         }
 
-        await LogAsync(actor, "ServerUpdated", "Server", id, new { dto.DisplayName, dto.IsEnabled }, cancellationToken).ConfigureAwait(false);
+        await LogAsync(actor, "ServerUpdated", "Server", id, new { dto.DisplayName, dto.IsEnabled }, sourceIp, cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     /// <inheritdoc />
-    public async Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, CancellationToken cancellationToken)
+    public async Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, string? sourceIp, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dto);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -45,12 +45,12 @@ public sealed class EfServerAdmin(FileAuditReadDbContext db) : IServerAdmin
             return false;
         }
 
-        await LogAsync(actor, "ShareUpdated", "Share", id, new { dto.DisplayName, dto.IsEnabled, dto.EnableReadAuditing }, cancellationToken).ConfigureAwait(false);
+        await LogAsync(actor, "ShareUpdated", "Share", id, new { dto.DisplayName, dto.IsEnabled, dto.EnableReadAuditing }, sourceIp, cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
-    private async Task LogAsync(string actor, string action, string resourceType, int id, object detail, CancellationToken ct)
+    private async Task LogAsync(string actor, string action, string resourceType, int id, object detail, string? sourceIp, CancellationToken ct)
     {
         db.AppAuditLog.Add(new AppAuditLogEntry
         {
@@ -60,6 +60,7 @@ public sealed class EfServerAdmin(FileAuditReadDbContext db) : IServerAdmin
             ResourceId = id.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Detail = JsonSerializer.Serialize(detail),
             Result = "Success",
+            SourceIpAddress = sourceIp is { Length: > 45 } ? sourceIp[..45] : sourceIp,
         });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }

@@ -60,7 +60,14 @@ public static class WebAppServiceExtensions
                 : new ConfigurationSecretStore(config);
         });
         services.AddSingleton<JwtKeyProvider>();
+        services.AddSingleton<IJwtRevocationStore>(sp =>
+        {
+            // Ohne Datenbank (nur Workstation/Tests) bleibt die Sperrliste im Speicher
+            var connection = sp.GetRequiredService<IConfiguration>().GetConnectionString("FileAudit");
+            return string.IsNullOrWhiteSpace(connection) ? new InMemoryJwtRevocationStore() : new SqlJwtRevocationStore(connection);
+        });
         services.AddSingleton<IJwtRevocationList, JwtRevocationList>();
+        services.AddHostedService<JwtRevocationWarmup>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddSingleton<IRoleGroupDirectory, LdapRoleGroupDirectory>();
         services.AddSingleton<ILdapAuthenticator, LdapsAuthenticator>();
@@ -102,7 +109,7 @@ public static class WebAppServiceExtensions
                 };
                 o.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = ctx =>
+                    OnTokenValidated = async ctx =>
                     {
                         var revoked = ctx.HttpContext.RequestServices.GetRequiredService<IJwtRevocationList>();
                         var principal = ctx.Principal;
@@ -110,12 +117,11 @@ public static class WebAppServiceExtensions
                             System.Globalization.CultureInfo.InvariantCulture, out var iat)
                             ? DateTimeOffset.FromUnixTimeSeconds(iat)
                             : null;
-                        if (revoked.IsRevoked(principal?.FindFirstValue("jti"), principal?.FindFirstValue("sub"), issuedOn))
+                        if (await revoked.IsRevokedAsync(principal?.FindFirstValue("jti"), principal?.FindFirstValue("sub"), issuedOn,
+                                ctx.HttpContext.RequestAborted).ConfigureAwait(false))
                         {
                             ctx.Fail("Token gesperrt.");
                         }
-
-                        return Task.CompletedTask;
                     },
                 };
             });
@@ -168,7 +174,8 @@ public static class WebAppServiceExtensions
     {
         services.AddDbContext<FileAuditReadDbContext>(o => o.UseSqlServer(configuration.GetConnectionString("FileAudit") ?? ""));
         services.AddScoped<ISqlReadinessProbe, DbContextSqlReadinessProbe>();
-        services.AddHealthChecks().AddCheck<SqlReadinessHealthCheck>("sql", tags: ["ready"]);
+        services.AddHealthChecks().AddCheck<SqlReadinessHealthCheck>("sql", tags: ["ready"])
+            .AddCheck<SigningKeyHealthCheck>("signing-key", tags: ["ready"]);
         return services;
     }
 

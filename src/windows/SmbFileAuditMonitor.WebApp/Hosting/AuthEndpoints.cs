@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using SmbFileAuditMonitor.Shared.Privacy;
 using SmbFileAuditMonitor.WebApp.Auth;
 
 namespace SmbFileAuditMonitor.WebApp.Hosting;
@@ -22,19 +23,19 @@ public static partial class AuthEndpoints
         var api = app.MapGroup("/api");
         api.MapPost("/auth/login", LoginAsync).AllowAnonymous().RequireRateLimiting(WebAppServiceExtensions.LoginPolicy);
         api.MapPost("/auth/refresh", RefreshAsync).RequireAuthorization();
-        api.MapPost("/auth/logout", (ClaimsPrincipal user, IJwtRevocationList revoked) =>
+        api.MapPost("/auth/logout", async (ClaimsPrincipal user, IJwtRevocationList revoked, CancellationToken ct) =>
         {
             if (user.FindFirstValue("jti") is { } jti && long.TryParse(user.FindFirstValue("exp"),
                     System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var exp))
             {
-                revoked.Revoke(jti, DateTimeOffset.FromUnixTimeSeconds(exp));
+                await revoked.RevokeAsync(jti, DateTimeOffset.FromUnixTimeSeconds(exp), ct).ConfigureAwait(false);
             }
 
             return Results.NoContent();
         }).RequireAuthorization();
-        api.MapPost("/admin/auth/revoke/{userName}", (string userName, IJwtRevocationList revoked) =>
+        api.MapPost("/admin/auth/revoke/{userName}", async (string userName, IJwtRevocationList revoked, CancellationToken ct) =>
         {
-            revoked.RevokeUser(userName);
+            await revoked.RevokeUserAsync(userName, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).RequireAuthorization(AuthPolicies.AdminOnly);
         api.MapGet("/me",(ClaimsPrincipal user) => Results.Ok(new
@@ -54,6 +55,7 @@ public static partial class AuthEndpoints
         ITokenService tokens,
         LoginThrottle throttle,
         IOptions<AuthOptions> options,
+        IAppAuditLog audit,
         ILogger<LoginRequest> log,
         CancellationToken ct)
     {
@@ -72,6 +74,7 @@ public static partial class AuthEndpoints
         if (user is null)
         {
             LogLoginFailed(log);
+            await AuditLoginAsync(audit, http, "Failure", "Ungültige Zugangsdaten", log, ct).ConfigureAwait(false);
             return Problem(http, StatusCodes.Status401Unauthorized, "Anmeldung fehlgeschlagen.");
         }
 
@@ -79,6 +82,7 @@ public static partial class AuthEndpoints
         if (roles.Count == 0)
         {
             LogLoginDenied(log);
+            await AuditLoginAsync(audit, http, "Denied", "Keine berechtigte Gruppe", log, ct).ConfigureAwait(false);
             return Problem(http, StatusCodes.Status403Forbidden, "Keine Berechtigung.");
         }
 
@@ -123,6 +127,29 @@ public static partial class AuthEndpoints
         var issued = tokens.Issue(user.UserName, user.DisplayName, roles, authTime);
         return Results.Ok(new TokenResponse(issued.Token, issued.ExpiresOn, user.DisplayName));
     }
+
+    // Best effort: ein ausgefallenes Audit-Log darf die Abweisung nicht in einen 500 verwandeln. Der Anmeldename ist
+    // ungeprüfte Eingabe (kann ein Passwort sein) und bleibt samt jeder Ableitung (auch Hash) aus dem Eintrag (DSGVO);
+    // korreliert wird nur über Quell-IP und Zeit.
+    private static async Task AuditLoginAsync(
+        IAppAuditLog audit, HttpContext http, string result, string detail, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            await audit.WriteAsync(
+                new AppAuditEntry("anonym", "LoginFailed", "Login", "-", detail, result, http.Connection.RemoteIpAddress?.ToString()),
+                ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Audit ist hier best effort
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            LogLoginAuditFailed(log);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "AppAuditLog-Eintrag zum Anmeldeversuch konnte nicht geschrieben werden.")]
+    private static partial void LogLoginAuditFailed(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Anmeldung fehlgeschlagen (ungültige Zugangsdaten).")]
     private static partial void LogLoginFailed(ILogger logger);

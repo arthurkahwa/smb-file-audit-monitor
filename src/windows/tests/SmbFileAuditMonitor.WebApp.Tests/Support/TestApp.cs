@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using SmbFileAuditMonitor.Shared.Privacy;
 using SmbFileAuditMonitor.Shared.Secrets;
+using SmbFileAuditMonitor.WebApp.Tests.Privacy;
 using SmbFileAuditMonitor.WebApp.Auth;
 using SmbFileAuditMonitor.WebApp.Health;
 
@@ -44,6 +46,12 @@ internal static class TestApp
                 services.AddSingleton<IRoleGroupDirectory>(new FixedGroupDirectory(new ResolvedGroups(null, null)));
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton(store);
+                // Kein SQL im Test: das AppAuditLog landet im Speicher (lesbar über RecordingAuditLog)
+                services.RemoveAll<IAppAuditLog>();
+                services.AddSingleton<IAppAuditLog>(new RecordingAuditLog());
+                // Sperrliste ohne SQL (Issue #71); einzelne Tests ersetzen die Ablage gezielt
+                services.RemoveAll<IJwtRevocationStore>();
+                services.AddSingleton<IJwtRevocationStore>(new InMemoryJwtRevocationStore());
                 services.RemoveAll<ISqlReadinessProbe>();
                 services.AddSingleton<ISqlReadinessProbe>(probe ?? new FakeSqlProbe());
                 if (time is not null)

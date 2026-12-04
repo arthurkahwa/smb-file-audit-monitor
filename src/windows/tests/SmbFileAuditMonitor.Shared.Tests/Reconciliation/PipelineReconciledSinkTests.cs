@@ -22,6 +22,7 @@ public sealed class PipelineReconciledSinkTests : IDisposable
     private readonly RecordingWriter _writer = new();
     private readonly InMemorySpool _spool = new();
     private readonly CancellationTokenSource _stop = new();
+    private readonly FakeSecuritySource _security = new();
 
     public void Dispose() => _stop.Dispose();
 
@@ -35,7 +36,7 @@ public sealed class PipelineReconciledSinkTests : IDisposable
         var origins = new ShareOriginResolver(normalizer, [KeyValuePair.Create(Root, new EventOrigin("FS01", 1, 10))]);
         var drainer = new SpoolDrainer(_spool, new SubjectKeyResolver(_pending, _subjects), _writer, new RecordingDeadLetters(),
             ex => ex is TimeoutException, batchSize: 3);
-        return new CollectionPipeline([new FakeFsSource()], [new FakeSecuritySource()], coalescer, correlator, pseudonymizer,
+        return new CollectionPipeline([new FakeFsSource()], [_security], coalescer, correlator, pseudonymizer,
             origins, _spool, drainer,
             new CollectionPipelineOptions { ChannelCapacity = capacity, TickIntervalMs = 50, DrainIntervalMs = 100, ShutdownDeadlineMs = 5_000 },
             _clock);
@@ -88,5 +89,44 @@ public sealed class PipelineReconciledSinkTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+    }
+
+    // #64: Eine Änderung kurz vor dem Dienststart wird ohne Zuordnung an die Live-Korrelation übergeben; die
+    // verzögert geschriebenen Security-Einträge paaren sich dort mit ihr (eine Zeile, mit Benutzer).
+
+    private static LogicalFsEvent Deferred(string name) =>
+        new($@"{Root}\{name}".ToLowerInvariant(), $@"{Root}\{name}", FileAction.Create, T0, Recovered: true);
+
+    [Fact]
+    public async Task UebergebenesFsEreignis_paartSichMitSpaetEintreffendemSecurityEintrag_zuEinerZeileMitBenutzer()
+    {
+        var sut = Create();
+        var run = sut.RunAsync(_stop.Token);
+
+        await ((IReconciledEventSink)sut).DeferAsync(Deferred("neu.txt"), CancellationToken.None);
+        _security.Push(new SecurityAuditEvent(4663, $@"\\?\{Root}\neu.txt", 0x2, Alice, T0.AddMilliseconds(10)));
+        await AdvanceUntilAsync(() => _writer.Written.Count == 1);
+
+        var e = Assert.Single(_writer.Written);
+        Assert.Equal(nameof(AttributionState.Matched), e.AttributionState);
+        Assert.Equal(nameof(FileAction.Create), e.Action);
+
+        await _stop.CancelAsync();
+        await AdvanceUntilAsync(() => run.IsCompleted);
+    }
+
+    [Fact]
+    public async Task UebergebenesFsEreignis_ohneSecurityEintrag_wirdNachGraceAlsNoSubjectGespeichert()
+    {
+        var sut = Create();
+        var run = sut.RunAsync(_stop.Token);
+
+        await ((IReconciledEventSink)sut).DeferAsync(Deferred("neu.txt"), CancellationToken.None);
+        await AdvanceUntilAsync(() => _writer.Written.Count == 1);
+
+        Assert.Equal(nameof(AttributionState.NoSubject), Assert.Single(_writer.Written).AttributionState);
+
+        await _stop.CancelAsync();
+        await AdvanceUntilAsync(() => run.IsCompleted);
     }
 }

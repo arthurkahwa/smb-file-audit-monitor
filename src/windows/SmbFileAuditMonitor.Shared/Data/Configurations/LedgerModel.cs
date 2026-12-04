@@ -26,6 +26,7 @@ internal static class LedgerModel
         AuditConfigCheckRecords(m.Entity<AuditConfigCheckRecord>());
         AppAuditLog(m.Entity<AppAuditLogEntry>());
         AppSettings(m.Entity<AppSetting>());
+        JwtRevocations(m.Entity<JwtRevocationRecord>());
         DataSubjectRequests(m.Entity<DataSubjectRequest>());
         RetentionPolicies(m.Entity<RetentionPolicy>());
         EventLogScrubRecords(m.Entity<EventLogScrubRecord>());
@@ -167,6 +168,16 @@ internal static class LedgerModel
         b.Property(x => x.ChangedOn).HasColumnType(Utc3).HasDefaultValueSql("SYSUTCDATETIME()");
     }
 
+    private static void JwtRevocations(EntityTypeBuilder<JwtRevocationRecord> b)
+    {
+        b.ToTable("JwtRevocations");
+        b.HasKey(x => new { x.RevocationKind, x.RevocationKey });
+        b.Property(x => x.RevocationKind).HasMaxLength(10);
+        b.Property(x => x.RevocationKey).HasMaxLength(256);
+        b.Property(x => x.RevokedOn).HasColumnType(Utc3);
+        b.Property(x => x.ExpiresOn).HasColumnType(Utc3);
+    }
+
     private static void DataSubjectRequests(EntityTypeBuilder<DataSubjectRequest> b)
     {
         b.ToTable("DataSubjectRequests");
@@ -212,6 +223,8 @@ internal static class LedgerModel
         b.Property(x => x.ModelName).HasMaxLength(256).IsRequired();
         b.Property(x => x.TrainedOn).HasColumnType(Utc3);
         b.Property(x => x.ModelFilePath).HasColumnType(NMax).IsRequired();
+        b.Property(x => x.ModelSha256).HasColumnType("char(64)");
+        b.Property(x => x.MetaSha256).HasColumnType("char(64)");
     }
 
     private static void LedgerVerificationRecords(EntityTypeBuilder<LedgerVerificationRecord> b)

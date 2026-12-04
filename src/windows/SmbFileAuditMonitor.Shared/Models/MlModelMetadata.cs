@@ -19,4 +19,10 @@ public sealed class MlModelMetadata
     public string ModelFilePath { get; set; } = string.Empty;
 
     public bool IsActive { get; set; }
+
+    /// <summary>SHA-256 (hex) von <c>model.zip</c>; vor dem Laden geprüft.</summary>
+    public string? ModelSha256 { get; set; }
+
+    /// <summary>SHA-256 (hex) von <c>meta.json</c>; vor dem Laden geprüft.</summary>
+    public string? MetaSha256 { get; set; }
 }

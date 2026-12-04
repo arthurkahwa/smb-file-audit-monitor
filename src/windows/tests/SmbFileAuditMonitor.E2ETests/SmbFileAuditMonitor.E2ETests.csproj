@@ -1,22 +1,41 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Browser-E2E (Playwright + axe) und Last-Rauchtest (NBomber) gegen die WebApp (Issue #36).
+       Ohne E2E_BASE_URL: WebApp in-process auf Kestrel mit SQL Server 2022 aus Testcontainers (Docker auf util02).
+       Mit E2E_BASE_URL: gegen eine bereitgestellte Instanz (Lab), siehe docs/testing-guide.md. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Playwright" Version="1.47.0" />
-    <PackageReference Include="Deque.AxeCore.Playwright" Version="2.0.0" />
-    <PackageReference Include="xunit" Version="2.9.0" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.0" />
-    <PackageReference Include="FluentAssertions" Version="11.0.0" />
+    <PackageReference Include="Deque.AxeCore.Playwright" Version="4.14.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.9" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.65.2" />
+    <PackageReference Include="Testcontainers.MsSql" Version="4.16.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Quelle der Wahrheit für das Ledger-DDL (CLAUDE.md); Container-Helfer aus den Integrationstests -->
+    <None Include="..\..\sql\init-database.sql" Link="Sql\init-database.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\SmbFileAuditMonitor.IntegrationTests\SqlTestContainer.cs" Link="Infrastructure\SqlTestContainer.cs" />
+    <Compile Include="..\SmbFileAuditMonitor.IntegrationTests\SqlScript.cs" Link="Infrastructure\SqlScript.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\SmbFileAuditMonitor.WebApp\SmbFileAuditMonitor.WebApp.csproj" />
+    <ProjectReference Include="..\SmbFileAuditMonitor.LoadTests\SmbFileAuditMonitor.LoadTests.csproj" />
   </ItemGroup>
 
 </Project>

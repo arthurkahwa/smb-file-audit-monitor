@@ -32,8 +32,9 @@ public class ReconciliationScannerTests
         DisplayName = "Finance",
     };
 
-    private ReconciliationScanner Create(ReconciliationOptions? options = null) =>
-        new(_normalizer, new ActionDecoder(), _tree, _hasher, _baselines, _coverage, _log, _sink, _runs, _clock, options);
+    private ReconciliationScanner Create(ReconciliationOptions? options = null, LiveBoundary? boundary = null) =>
+        new(_normalizer, new ActionDecoder(), _tree, _hasher, _baselines, _coverage, _log, _sink, _runs, _clock, options,
+            liveBoundary: boundary is null ? null : new FakeLiveBoundary(boundary));
 
     private static ScannedEntry File(string name, DateTime lastWrite, long length = 10) =>
         new($@"{Root}\{name}", lastWrite, length);
@@ -232,6 +233,76 @@ public class ReconciliationScannerTests
         Assert.Equal(T0, _coverage.Get(ShareId)!.LastReconciledOn);
     }
 
+    // #64: Das Live-Abonnement liefert jeden Eintrag, der nach seinem Beginn geschrieben wird (auch verzögert, mit
+    // älterem Zeitstempel). Das Nachspielen endet daher am Logende zum Beginn des Abonnements.
+
+    [Fact]
+    public async Task NachspielenEndetAmLiveBeginn_nichtAmSpaeterenLogEnde()
+    {
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark(100);
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+        _log.Add(Access(105, "a.txt", Alice, T0.AddMinutes(-50)), Access(115, "a.txt", Alice, T0.AddSeconds(-2)));
+
+        await Create(boundary: new LiveBoundary(110, T0.AddSeconds(-3)))
+            .RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        Assert.Equal(110, _log.RequestedUpTo);
+        Assert.Equal(110, _coverage.Get(ShareId)!.LastSeenRecordId);
+    }
+
+    [Fact]
+    public async Task BaumaenderungKurzVorLiveBeginn_ohneLogEintrag_geht_andieLiveKorrelation_nichtAlsReconciled()
+    {
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark();
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), File("jung.txt", T0.AddSeconds(-4)), File("alt.txt", T0.AddMinutes(-30)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+
+        var outcome = await Create(boundary: new LiveBoundary(120, T0.AddSeconds(-2)))
+            .RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        var deferred = Assert.Single(_sink.Deferred);
+        Assert.EndsWith("jung.txt", deferred.DisplayPath, StringComparison.Ordinal);
+        Assert.Equal(FileAction.Create, deferred.Action);
+        var reported = Assert.Single(_sink.Events);
+        Assert.EndsWith("alt.txt", reported.DisplayPath, StringComparison.Ordinal);
+        Assert.Equal(1, outcome.EventsEmitted);
+    }
+
+    [Fact]
+    public async Task BaumaenderungMitZeitstempelNachLiveBeginn_wirdNichtAnDieLiveKorrelationUebergeben()
+    {
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark();
+        // Zeitstempel in der Zukunft (Uhr/Dateizeit manipulierbar): kein Anspruch auf verzögerten Beleg
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), File("zukunft.txt", T0.AddMinutes(5)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+
+        await Create(boundary: new LiveBoundary(120, T0.AddSeconds(-2)))
+            .RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        Assert.Empty(_sink.Deferred);
+        Assert.Single(_sink.Events);
+    }
+
+    [Fact]
+    public async Task BaumaenderungKurzVorLiveBeginn_mitLogEintrag_wirdWieBisherReconciledGemeldet()
+    {
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark();
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), File("jung.txt", T0.AddSeconds(-4)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+        _log.Add(Access(105, "jung.txt", Alice, T0.AddSeconds(-4), mask: 0x2));
+
+        await Create(boundary: new LiveBoundary(120, T0.AddSeconds(-2)))
+            .RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        Assert.Empty(_sink.Deferred);
+        Assert.Equal(Alice.Sid, Assert.Single(_sink.Events).Subject!.Sid);
+    }
+
     [Fact]
     public async Task Ereignisse_ausserhalbDerFreigabe_undLesezugriffe_werdenNichtGemeldet()
     {
@@ -262,6 +333,74 @@ public class ReconciliationScannerTests
         await Create().RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
 
         Assert.Equal(FileAction.Read, Assert.Single(_sink.Events).Action);
+    }
+
+    [Fact]
+    public async Task NeuerOrdner_LesezugriffIstImAbgleichKeinBeleg()
+    {
+        // #57/Sicherheitsprüfung: Der Abgleich kennt nur die Änderungszeit des Ordners; ein Lesen in deren Nähe belegt
+        // die Anlage nicht. Der Ordner bleibt ohne Subjekt, das Lesen (ohne Lese-Überwachung) entfällt
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark();
+        var created = T0.AddMinutes(-30);
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), Dir("Neu", created));
+        _log.Extent = new SecurityLogExtent(1, 120);
+        _log.Add(Access(105, "Neu", Alice, created, mask: 0x100081, eventId: 4656));
+
+        await Create().RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        var e = Assert.Single(_sink.Events);
+        Assert.Equal((FileAction.Create, AttributionState.Reconciled), (e.Action, e.AttributionState));
+        Assert.Null(e.Subject);
+    }
+
+    [Fact]
+    public async Task LesenAmNeuenOrdner_mitReadAuditing_bleibtErhalten()
+    {
+        // Pfad war vorher kein Ordner: Ordner-Eigenschaft unsicher, Lesen nicht verwerfen
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)));
+        SeedWatermark();
+        _share.EnableReadAuditing = true;
+        var created = T0.AddMinutes(-30);
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), Dir("Neu", created));
+        _log.Extent = new SecurityLogExtent(1, 120);
+        _log.Add(Access(105, "Neu", Alice, created.AddMinutes(5), mask: 0x100081, eventId: 4656));
+
+        await Create().RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        Assert.Contains(_sink.Events, e => e.Action == FileAction.Read);
+    }
+
+    [Fact]
+    public async Task AuflistenVonOrdnern_wirdAuchMitReadAuditingNichtGemeldet()
+    {
+        // #57: Jedes Durchsuchen erzeugt ein Lese-Ereignis am Ordner; nur Lesen von Dateien bleibt erhalten
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)), new BaselineEntry(@"d:\shares\finance\alt", $@"{Root}\Alt", true, 0, T0.AddDays(-9), null));
+        SeedWatermark();
+        _share.EnableReadAuditing = true;
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), Dir("Alt", T0.AddDays(-9)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+        _log.Add(Access(110, "Alt", Alice, T0.AddMinutes(-20), mask: 0x100081, eventId: 4656),
+            Access(111, "a.txt", Alice, T0.AddMinutes(-18), mask: 0x1));
+
+        await Create().RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        var e = Assert.Single(_sink.Events);
+        Assert.Equal((FileAction.Read, $@"{Root}\a.txt"), (e.Action, e.DisplayPath.Replace(@"\\?\", "", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task GeaenderteOrdnerZeit_ohneNachweis_wirdNichtGemeldet()
+    {
+        // #50 auch im Abgleich: Eine Kindoperation ändert nur die Ordnerzeit; ohne Attribut-/ACL-Nachweis keine Zeile
+        SeedBaseline(Known("a.txt", T0.AddDays(-9)), new BaselineEntry(@"d:\shares\finance\alt", $@"{Root}\Alt", true, 0, T0.AddDays(-9), null));
+        SeedWatermark();
+        _tree.SetEntries(Root, File("a.txt", T0.AddDays(-9)), Dir("Alt", T0.AddMinutes(-10)));
+        _log.Extent = new SecurityLogExtent(1, 120);
+
+        await Create().RunAsync(_share, T0.AddHours(-1), ReconciliationScanType.Startup, CancellationToken.None);
+
+        Assert.Empty(_sink.Events);
     }
 
     [Fact]

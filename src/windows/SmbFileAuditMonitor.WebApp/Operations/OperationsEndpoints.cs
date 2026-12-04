@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using SmbFileAuditMonitor.Shared.Data;
+using SmbFileAuditMonitor.Shared.Logging;
 using SmbFileAuditMonitor.Shared.Operations;
 using SmbFileAuditMonitor.Shared.Telemetry;
 using SmbFileAuditMonitor.WebApp.Auth;
@@ -64,7 +65,8 @@ public static class OperationsEndpoints
             return Problem(http, StatusCodes.Status403Forbidden, "Anfrage nicht erlaubt.");
         }
 
-        var reason = request?.Reason?.Trim();
+        // Der freie Text landet im AppAuditLog: Klaridentität (DOMÄNE\benutzer, UPN, SID) wird vorher geschwärzt
+        var reason = request?.Reason is { } raw ? IdentityRedaction.RedactText(raw.Trim()) : null;
         if (string.IsNullOrEmpty(reason) || reason.Length > SqlDeadLetterAdmin.MaxReasonLength)
         {
             return Problem(http, StatusCodes.Status400BadRequest, "Eine Begründung (höchstens 500 Zeichen) ist erforderlich.");

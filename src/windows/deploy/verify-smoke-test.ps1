@@ -6,16 +6,16 @@
     Liest die Einträge aus dbo.FileAuditEvents, deren Pfad \_smoke\<Lauf-Id> enthält (Abfrage
     sql\smoke-ledger-rows.sql), und prüft:
       - es gibt genau diese Einträge, jeden einmal (Ids folgen der Ingest-Reihenfolge und werden nicht geprüft):
-          1. Create  Laufordner                       (Ordner: Inferred oder NoSubject zulässig)
+          1. Create  Laufordner
           2. Create  rauchtest.txt
           3. Update  rauchtest.txt
           4. Rename  rauchtest-umbenannt.txt          (alt: rauchtest.txt)
-          5. Create  ordner                           (Ordner: Inferred oder NoSubject zulässig)
+          5. Create  ordner
           6. Move    ordner\rauchtest-verschoben.txt  (alt: rauchtest-umbenannt.txt)
           7. Delete  ordner\rauchtest-verschoben.txt
       - die Ereigniszeiten (Timestamp) folgen dieser Reihenfolge (gleiche Zeit zulässig);
-      - jede Dateioperation ist Matched; nur Ordner-Anlagen dürfen Inferred oder NoSubject sein (für das Anlegen
-        eines Ordners schreibt das Security-Log bei der vorgesehenen SACL kein Ereignis, #57);
+      - jede Operation ist Matched, auch Ordner-Anlagen (die SACL überwacht ListDirectory auf Ordnern, #57); mit
+        -LegacyFolderAttribution dürfen Ordner-Anlagen Inferred oder NoSubject sein (SACL vor #57);
       - kein Eintrag gehört einem reservierten Subjekt (UNKNOWN, SYSTEM), außer dem Platzhalter von NoSubject;
       - alle zugeordneten Einträge (ohne NoSubject) tragen dieselbe SubjectId (ein Benutzer pro Lauf);
       - jede Umbenennung und jedes Verschieben trägt den alten Pfad;
@@ -40,7 +40,11 @@
     Ausgabedatei von sql\smoke-ledger-rows.sql (sqlcmd -W -s "|") statt einer Datenbankverbindung.
 
 .PARAMETER AllowedAttribution
-    Zulässige Zuordnungsarten (Standard: Matched); Ordner-Anlagen dürfen zusätzlich Inferred oder NoSubject sein.
+    Zulässige Zuordnungsarten (Standard: Matched).
+
+.PARAMETER LegacyFolderAttribution
+    Ordner-Anlagen dürfen zusätzlich Inferred oder NoSubject sein (Freigabe ohne ListDirectory-Eintrag in der SACL,
+    Stand vor #57; nur zum Nachprüfen alter Läufe).
 
 .EXAMPLE
     .\verify-smoke-test.ps1 -RunId 20261022-151644 -ConnectionString 'Server=sqlserver,1433;Database=FileAuditDb;Encrypt=True' -Credential (Get-Credential)
@@ -56,7 +60,8 @@ param(
     [string]$ConnectionString,
     [System.Management.Automation.PSCredential]$Credential,
     [string]$InputPath,
-    [string[]]$AllowedAttribution = @('Matched')
+    [string[]]$AllowedAttribution = @('Matched'),
+    [switch]$LegacyFolderAttribution
 )
 
 Set-StrictMode -Version Latest
@@ -168,7 +173,8 @@ function Test-SmokeLedgerRows {
     param(
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Rows,
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$RunId,
-        [string[]]$AllowedAttribution = @('Matched')
+        [string[]]$AllowedAttribution = @('Matched'),
+        [switch]$LegacyFolderAttribution
     )
     Assert-SmokeRunId -RunId $RunId
     $marker = '\_smoke\' + $RunId
@@ -223,9 +229,9 @@ function Test-SmokeLedgerRows {
     }
 
     foreach ($r in $ordered) {
-        # Ordner-Anlagen sind höchstens über den Elternordner belegt (Inferred) oder gar nicht (NoSubject, #57)
+        # Vor #57 waren Ordner-Anlagen höchstens über den Elternordner belegt (Inferred) oder gar nicht (NoSubject)
         $isFolderCreate = $r.Action -eq 'Create' -and @($folderPaths | Where-Object { Test-SmokePathIs -Path $r.FilePath -Marker $marker -Relative $_ }).Count -gt 0
-        $allowed = if ($isFolderCreate) { @($AllowedAttribution) + 'Inferred', 'NoSubject' } else { @($AllowedAttribution) }
+        $allowed = if ($isFolderCreate -and $LegacyFolderAttribution) { @($AllowedAttribution) + 'Inferred', 'NoSubject' } else { @($AllowedAttribution) }
         if ($allowed -notcontains $r.AttributionState) {
             $failures.Add("Id $($r.Id) ($($r.Action)): Zuordnung $($r.AttributionState) statt $($allowed -join '/').")
         }
@@ -302,7 +308,8 @@ function Invoke-SmokeVerification {
         [string]$ConnectionString,
         [System.Management.Automation.PSCredential]$Credential,
         [string]$InputPath,
-        [string[]]$AllowedAttribution = @('Matched')
+        [string[]]$AllowedAttribution = @('Matched'),
+        [switch]$LegacyFolderAttribution
     )
     Assert-SmokeRunId -RunId $RunId
     if ($InputPath) {
@@ -315,7 +322,8 @@ function Invoke-SmokeVerification {
         throw 'Entweder -InputPath (sqlcmd-Ausgabe) oder -ConnectionString angeben.'
     }
 
-    $result = Test-SmokeLedgerRows -Rows @($rows) -AllowedAttribution $AllowedAttribution -RunId $RunId
+    $result = Test-SmokeLedgerRows -Rows @($rows) -AllowedAttribution $AllowedAttribution -RunId $RunId `
+        -LegacyFolderAttribution:$LegacyFolderAttribution
 
     Write-Host "Lauf-Id:    $RunId"
     Write-Host "Einträge:   $($result.RowCount)"
@@ -339,7 +347,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
     $ErrorActionPreference = 'Stop'
-    $verifyArgs = @{ RunId = $RunId; AllowedAttribution = $AllowedAttribution }
+    $verifyArgs = @{ RunId = $RunId; AllowedAttribution = $AllowedAttribution; LegacyFolderAttribution = $LegacyFolderAttribution }
     foreach ($k in 'ConnectionString', 'Credential', 'InputPath') {
         if ($PSBoundParameters.ContainsKey($k)) { $verifyArgs[$k] = $PSBoundParameters[$k] }
     }

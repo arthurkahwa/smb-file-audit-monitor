@@ -130,6 +130,15 @@ internal sealed class RecordingSink : IReconciledEventSink
 
     public int FailAtCount { get; set; } = int.MaxValue;
 
+    public List<LogicalFsEvent> Deferred { get; } = [];
+
+    public ValueTask DeferAsync(LogicalFsEvent e, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Deferred.Add(e);
+        return ValueTask.CompletedTask;
+    }
+
     public ValueTask WriteAsync(CorrelatedEvent e, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -138,6 +147,11 @@ internal sealed class RecordingSink : IReconciledEventSink
         Events.Add(e);
         return ValueTask.CompletedTask;
     }
+}
+
+internal sealed class FakeLiveBoundary(LiveBoundary? current) : ILiveBoundarySource
+{
+    public LiveBoundary? Current { get; } = current;
 }
 
 internal sealed class RecordingRunRecorder : IReconciliationRunRecorder

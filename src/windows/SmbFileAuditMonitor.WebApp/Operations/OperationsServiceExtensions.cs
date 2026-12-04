@@ -12,6 +12,7 @@ public static class OperationsServiceExtensions
     public static IServiceCollection AddOperations(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IOperationsQuery, EfOperationsQuery>();
+        services.AddHostedService<DeadLetterBacklogMonitor>();
         services.AddSingleton<IDeadLetterAdmin>(_ =>
             new SqlDeadLetterAdmin(configuration.GetConnectionString(ConnectionName) ?? string.Empty));
         return services;

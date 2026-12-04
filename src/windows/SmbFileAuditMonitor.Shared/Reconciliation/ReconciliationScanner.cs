@@ -28,6 +28,7 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
     private readonly TimeProvider _clock;
     private readonly ReconciliationOptions _options;
     private readonly CorrelatorOptions _correlation;
+    private readonly ILiveBoundarySource? _liveBoundary;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Erzeugt den Scanner.</summary>
@@ -43,8 +44,10 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
         IReconciliationRunRecorder recorder,
         TimeProvider clock,
         ReconciliationOptions? options = null,
-        CorrelatorOptions? correlation = null)
+        CorrelatorOptions? correlation = null,
+        ILiveBoundarySource? liveBoundary = null)
     {
+        _liveBoundary = liveBoundary;
         _normalizer = normalizer ?? throw new ArgumentNullException(nameof(normalizer));
         _decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
@@ -116,6 +119,9 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
 
         // ---- Security-Log nachspielen
         var replayed = new List<FileAccessParsed>();
+        // #64: Das Live-Abonnement liefert alles, was nach seinem Beginn ins Log geschrieben wird (auch verzögert mit
+        // älterem Zeitstempel). Nachgespielt wird deshalb nur bis zum Logende vor dem Beginn des Abonnements.
+        var boundary = _liveBoundary?.Current;
         long? newWatermark = null;
         long lost = 0;
         var securityOk = false;
@@ -131,17 +137,19 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
                 else if (coverage?.LastSeenRecordId is not { } watermark)
                 {
                     // Erster Lauf: kein bekannter Ausfall, der Watermark beginnt am aktuellen Logende
-                    newWatermark = extent.NewestRecordId;
+                    newWatermark = boundary is null ? extent.NewestRecordId : Math.Min(extent.NewestRecordId, boundary.RecordId);
                     securityOk = true;
                 }
                 else
                 {
                     var after = extent.NewestRecordId < watermark ? 0 : watermark;
                     lost = after > 0 && extent.OldestRecordId > after + 1 ? extent.OldestRecordId - (after + 1) : 0;
+                    var upTo = boundary is null ? extent.NewestRecordId : Math.Min(extent.NewestRecordId, boundary.RecordId);
+                    upTo = Math.Max(upTo, after);
                     var truncated = false;
-                    if (extent.NewestRecordId > after)
+                    if (upTo > after)
                     {
-                        await foreach (var item in _log.ReadBackwardsAsync(after, extent.NewestRecordId, ct).ConfigureAwait(false))
+                        await foreach (var item in _log.ReadBackwardsAsync(after, upTo, ct).ConfigureAwait(false))
                         {
                             if (replayed.Count >= _options.MaxReplayEvents)
                             {
@@ -151,7 +159,7 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
                             replayed.Add(item);
                         }
                     }
-                    newWatermark = extent.NewestRecordId;
+                    newWatermark = upTo;
                     securityOk = !truncated;
                     if (truncated)
                         problems.Add("Security-Log: Nachspiel-Limit überschritten");
@@ -166,6 +174,9 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
         // ---- Baum gegen Manifest
         IReadOnlyList<LogicalFsEvent> diff = [];
         BaselineManifest? newManifest = null;
+        // Beständige Ordner (vorher und nachher Ordner, nicht im Diff): Lesen daran ist Auflisten (#57). Nur dann wird es
+        // verworfen; ein im Ausfall angelegter, gelöschter oder ersetzter Pfad ist unsicher, das Lesen bleibt erhalten
+        IReadOnlySet<string> directories = new HashSet<string>(StringComparer.Ordinal);
         var baselineCreated = false;
         var filesScanned = 0;
         var treeWanted = stateLoaded && (manifest is null ? _options.EnableBaselineScan : _options.EnableDowntimeReconciliation);
@@ -200,6 +211,13 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
                 }
 
                 newManifest = BuildManifest(scan, manifest, startedOn, ct);
+                var changed = diff.Select(d => d.CanonicalPath).ToHashSet(StringComparer.Ordinal);
+                var before = (manifest?.Entries ?? []).Where(e => e.IsDirectory).Select(e => e.CanonicalPath)
+                    .ToHashSet(StringComparer.Ordinal);
+                directories = newManifest.Entries
+                    .Where(e => e.IsDirectory && before.Contains(e.CanonicalPath) && !changed.Contains(e.CanonicalPath))
+                    .Select(e => e.CanonicalPath)
+                    .ToHashSet(StringComparer.Ordinal);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -216,12 +234,14 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
         var emitOk = true;
         try
         {
-            var events = Reconstruct(share, rootKey, fromUtc, replayed, diff, out unresolved);
+            var events = Reconstruct(share, rootKey, fromUtc, replayed, diff, boundary, directories, out unresolved, out var deferred);
             foreach (var e in events)
             {
                 await _sink.WriteAsync(e, ct).ConfigureAwait(false);
                 emitted++;
             }
+            foreach (var fs in deferred)
+                await _sink.DeferAsync(fs, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -303,8 +323,14 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
     }
 
     private List<CorrelatedEvent> Reconstruct(MonitoredShare share, string rootKey, DateTime fromUtc,
-        List<FileAccessParsed> replayed, IReadOnlyList<LogicalFsEvent> diff, out int unresolved)
+        List<FileAccessParsed> replayed, IReadOnlyList<LogicalFsEvent> diff, LiveBoundary? boundary,
+        IReadOnlySet<string> directories, out int unresolved, out List<LogicalFsEvent> deferred)
     {
+        // #64: Änderungen ohne Log-Beleg kurz vor dem Live-Beginn gehen an die Live-Korrelation; der Beleg kommt dort
+        // verzögert an (Grace). Nur Zeitstempel zwischen Grace-Beginn und Live-Beginn; spätere sieht die Live-Erfassung selbst
+        // (und ein manipulierter Zeitstempel erzwingt so keine Übergabe). Löschungen bleiben ausgenommen: ihr Zeitpunkt im Diff ist der Scan, nicht die Änderung.
+        deferred = [];
+        var deferFrom = boundary is null ? (DateTime?)null : boundary.StartedOn - TimeSpan.FromMilliseconds(_correlation.CorrelationGraceMs);
         // Rückwärts gelesen: für die Handle-Zuordnung (4660) in Log-Reihenfolge bringen
         var tracker = new HandleTracker(HandleTrackerOptions.Default);
         var security = new List<(SecurityAuditEvent Event, FileAction Action, string Key)>();
@@ -333,6 +359,7 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
             var action = e.EventId == 4670
                 ? FileAction.PermissionChange
                 : _decoder.Map(e.AccessMask, existedBefore: true, isDeleteEvent: e.EventId == 4660);
+            // Ohne Lese-Überwachung ist Lesen hier nie relevant: Im Abgleich belegt es keine Ordner-Anlage (#57)
             if (action == FileAction.Read && !share.EnableReadAuditing)
                 continue;
             security.Add((e, action, key));
@@ -357,7 +384,7 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
             {
                 foreach (var i in candidates)
                 {
-                    if (used.Contains(i) || !IsCompatible(fs.Action, security[i].Action))
+                    if (used.Contains(i) || !IsCompatible(fs, security[i].Action))
                         continue;
                     var distance = (security[i].Event.Timestamp - fs.Timestamp).Duration();
                     if (distance < bestDistance)
@@ -372,6 +399,11 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
                 used.Add(best);
                 items.Add((security[best].Event.Timestamp, fs with { Timestamp = security[best].Event.Timestamp }, null));
             }
+            else if (deferFrom is { } from && fs.Action != FileAction.Delete
+                     && fs.Timestamp >= from && fs.Timestamp <= boundary!.StartedOn)
+            {
+                deferred.Add(fs);
+            }
             else
             {
                 items.Add((fs.Timestamp, fs, null));
@@ -381,27 +413,30 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
             items.Add((e.Timestamp, null, e));
 
         var window = TimeSpan.FromMilliseconds(_correlation.CorrelationWindowMs);
+        var reads = new UnpairedReadPolicy(_ => share.EnableReadAuditing,
+            name => directories.Contains(_normalizer.Canonical(name)));
         var result = new List<CorrelatedEvent>();
         var batch = new List<(DateTime Ts, LogicalFsEvent? Fs, SecurityAuditEvent? Sec)>();
         foreach (var item in items.OrderBy(i => i.Ts))
         {
             if (batch.Count > 0 && (batch.Count >= _options.CorrelationBatchSize || item.Ts - batch[^1].Ts > window * 2))
             {
-                Correlate(batch, result);
+                Correlate(batch, result, reads);
                 batch.Clear();
             }
             batch.Add(item);
         }
-        Correlate(batch, result);
+        Correlate(batch, result, reads);
 
         return result.OrderBy(e => e.Timestamp).ThenBy(e => e.CanonicalPath, StringComparer.Ordinal).ToList();
     }
 
-    private void Correlate(List<(DateTime Ts, LogicalFsEvent? Fs, SecurityAuditEvent? Sec)> batch, List<CorrelatedEvent> result)
+    private void Correlate(List<(DateTime Ts, LogicalFsEvent? Fs, SecurityAuditEvent? Sec)> batch, List<CorrelatedEvent> result,
+        UnpairedReadPolicy reads)
     {
         if (batch.Count == 0)
             return;
-        var correlator = new Correlator(_normalizer, _decoder, _correlation, _clock);
+        var correlator = new Correlator(_normalizer, _decoder, _correlation, _clock, reads);
         foreach (var (_, fs, sec) in batch)
         {
             if (fs is not null)
@@ -412,7 +447,7 @@ public sealed class ReconciliationScanner : IReconciliationScanner, IDisposable
         result.AddRange(correlator.FlushAll().Select(e => e with { AttributionState = AttributionState.Reconciled, Recovered = true }));
     }
 
-    private static bool IsCompatible(FileAction fsAction, FileAction secAction) => fsAction switch
+    private static bool IsCompatible(LogicalFsEvent fs, FileAction secAction) => fs.Action switch
     {
         FileAction.Delete => secAction == FileAction.Delete,
         FileAction.Create or FileAction.Update => secAction is FileAction.Create or FileAction.Update,

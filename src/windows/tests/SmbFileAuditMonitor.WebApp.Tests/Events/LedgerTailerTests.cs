@@ -118,4 +118,29 @@ public sealed class LedgerTailerTests
         Assert.Equal(1, n);
         Assert.Equal([2L], sink.Ids.ToArray());
     }
+
+    // Spec 8.3: Trace-Abschnitt „Benachrichtigung → SignalR“ (Issue #30)
+    [Fact]
+    public async Task Versand_startet_Span_mit_Anzahl_der_Ereignisse()
+    {
+        var stopped = new System.Collections.Concurrent.ConcurrentBag<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = s => s.Name == SmbFileAuditMonitor.Shared.Telemetry.AuditTelemetry.SourceName,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Add,
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var ledger = new FakeLedger().Add(FakeLedger.Row(1));
+        var sink = new Sink();
+        var tailer = Tailer();
+        await tailer.PollAsync(ledger, sink.Publish, CancellationToken.None);
+        ledger.Add(FakeLedger.Row(2), FakeLedger.Row(3));
+
+        await tailer.PollAsync(ledger, sink.Publish, CancellationToken.None);
+
+        var span = Assert.Single(stopped, a => a.OperationName == "eventfeed.publish");
+        Assert.Equal(2, span.GetTagItem("event.count"));
+    }
 }

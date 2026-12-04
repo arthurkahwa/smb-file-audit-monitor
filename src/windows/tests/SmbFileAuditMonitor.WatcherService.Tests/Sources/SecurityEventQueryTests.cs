@@ -22,6 +22,24 @@ public class SecurityEventQueryTests
     }
 
     [Fact]
+    public void Mit_Protokoll_geloescht_1102()
+    {
+        Assert.Equal(
+            "*[System[(EventID=4656 or EventID=4660 or EventID=4663 or EventID=4670 or EventID=5145 or EventID=1102)]]",
+            SecurityEventQuery.Build(includeShareAccess: true, includeLogCleared: true));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Abonnementfilter_enthaelt_nie_eine_RecordId_Grenze(bool shareAccess, bool logCleared)
+    {
+        // #64, gemessen auf util01: Ein Abonnement mit EventRecordID im XPath liefert keine neuen Ereignisse. Die
+        // Startgrenze setzt deshalb ein Bookmark, nie der Filter
+        Assert.DoesNotContain("EventRecordID", SecurityEventQuery.Build(shareAccess, logCleared), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Protokollname_ist_Security()
     {
         Assert.Equal("Security", SecurityEventQuery.LogName);

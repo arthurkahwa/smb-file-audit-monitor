@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Installiert, aktualisiert oder entfernt den Watcher-Dienst „SmbFileAuditMonitor“ auf einem Dateiserver.
+    Installiert, aktualisiert oder entfernt den Watcher-Dienst SmbFileAuditMonitor auf einem Dateiserver.
 
 .DESCRIPTION
     Richtet den Watcher-Dienst gemäß src/windows/SmbFileAuditMonitor.WatcherService/INSTALLATION.md ein. Jeder Schritt prüft
@@ -21,18 +21,18 @@
         gestoppt und danach wieder gestartet).
       - Dienst per sc.exe anlegen bzw. angleichen (Autostart, Wiederherstellung restart/5000 auch bei Fehler-Exitcode),
         Dienstkonto über Win32_Service.Change (Passwort nie in einer Befehlszeile), Dienst-Umgebung
-        (DOTNET_ENVIRONMENT und optionale Konfigurationsschlüssel) im Registry-Wert „Environment“.
-      - Dienstkonto (außer LocalSystem): Mitglied von „Event Log Readers“, Benutzerrechte „Manage auditing and security
-        log“ (SeSecurityPrivilege) und „Als Dienst anmelden“ (SeServiceLogonRight).
-      - Domänencontroller (Win32_ComputerSystem.DomainRole 4 oder 5): Es gibt keine lokale SAM; „Event Log Readers“
+        (DOTNET_ENVIRONMENT und optionale Konfigurationsschlüssel) im Registry-Wert Environment.
+      - Dienstkonto (außer LocalSystem): Mitglied von Event Log Readers, Benutzerrechte Manage auditing and security
+        log (SeSecurityPrivilege) und Als Dienst anmelden (SeServiceLogonRight).
+      - Domänencontroller (Win32_ComputerSystem.DomainRole 4 oder 5): Es gibt keine lokale SAM; Event Log Readers
         (S-1-5-32-573) ist eine domänenlokale Gruppe unter CN=Builtin. Der Gruppenname wird per SID aufgelöst
         (sprachunabhängig) und die Mitgliedschaft nach vorheriger Prüfung über ADSI (WinNT://<Rechner>/<Gruppe>,group)
         gesetzt; sie wirkt domänenweit auf allen Domänencontrollern. Die Benutzerrechte SeSecurityPrivilege und
-        SeServiceLogonRight legt auf Domänencontrollern die GPO „Default Domain Controllers Policy“ fest; eine lokale
+        SeServiceLogonRight legt auf Domänencontrollern die GPO Default Domain Controllers Policy fest; eine lokale
         Vergabe wird beim nächsten Richtlinienabgleich überschrieben. Das Skript liest deren GptTmpl.inf (SYSVOL) und
         warnt je Recht, das die GPO ohne das Dienstkonto festlegt (bei -Uninstall: noch mit ihm), sowie wenn die GPO
         nicht lesbar ist; die Abschlussmeldung nennt den Befund. Abhilfe: das Dienstkonto in dieser GPO unter
-        „Zuweisen von Benutzerrechten“ ergänzen bzw. entfernen.
+        Zuweisen von Benutzerrechten ergänzen bzw. entfernen.
       - Geheimnisse im DPAPI-Secret-Store %ProgramData%\SmbFileAuditMonitor\secrets.
 
     Verzeichnisse, Links und verbleibendes Zeitfenster:
@@ -66,12 +66,12 @@
       Dienstkonto erzeugen. Der Installer legt daher je Geheimnis eine Staging-Datei (<name>.staging, DPAPI LocalMachine
       mit eigener Entropie) im ACL-geschützten Secret-Verzeichnis ab und startet eine einmalige geplante Aufgabe unter
       dem Dienstkonto. Diese schützt jedes Geheimnis mit DPAPI CurrentUser im Format des FileSecretStore (Header
-      „SFSB“, Version 1, Bereich CurrentUser; Entropie „SmbFileAuditMonitor.Secret:<name>“; Datei <name>.secret,
+      SFSB, Version 1, Bereich CurrentUser; Entropie SmbFileAuditMonitor.Secret:<name>; Datei <name>.secret,
       atomar ersetzt) und löscht die Staging-Dateien. Die Aufgabe, das Import-Skript (enthält keine Geheimnisse) und
       übrig gebliebene Staging-Dateien entfernt der Installer in jedem Fall. Für gMSA und Dienstbenutzer erhält das
-      Konto dafür vorübergehend „Als Batchauftrag anmelden“ (SeBatchLogonRight), das danach wieder entzogen wird.
+      Konto dafür vorübergehend Als Batchauftrag anmelden (SeBatchLogonRight), das danach wieder entzogen wird.
       Ein Helfermodus des Dienstes wurde verworfen, weil er Geheimnisse über eine zusätzliche Schnittstelle des
-      Dienstes annehmen müsste; „Start-Process -Credential“ funktioniert in Remote-Sitzungen (install-all.ps1) nicht.
+      Dienstes annehmen müsste; Start-Process -Credential funktioniert in Remote-Sitzungen (install-all.ps1) nicht.
 
     Geheimnisse werden nur als SecureString angenommen (Parameter, Pipeline-Objekt mit gleichnamigen Eigenschaften oder
     Eingabeaufforderung) und erscheinen nie in Ausgabe, Protokoll, Transkript oder Dateien außerhalb des Secret-Stores.
@@ -80,18 +80,18 @@
       - Privacy.PendingIdentityKey: wird je Server zufällig erzeugt (32 Byte), nie ersetzt (außer bei Kontowechsel).
       - Sql.Password: nur bei Angabe von -SqlPassword (Lab mit SQL-Login).
 
-    Unterstützte Dienstkonten: LocalSystem (Standard), gMSA (Name endet auf „$“) und Dienstbenutzer mit Passwort.
+    Unterstützte Dienstkonten: LocalSystem (Standard), gMSA (Name endet auf $) und Dienstbenutzer mit Passwort.
     Virtuelle Konten (NT SERVICE\…), LocalService und NetworkService werden abgelehnt.
 
     Das Skript enthält keine Domänen-, Host-, Freigabe- oder Domänen-SID-Werte; verwendet werden nur die bekannten,
-    umgebungsunabhängigen SIDs von SYSTEM, Administratoren und „Event Log Readers“. Es läuft unter Windows
+    umgebungsunabhängigen SIDs von SYSTEM, Administratoren und Event Log Readers. Es läuft unter Windows
     PowerShell 5.1 und PowerShell 7 und ist eigenständig (Aufruf per Invoke-Command -FilePath aus install-all.ps1).
 
 .PARAMETER ServiceName
     Dienstname (Standard SmbFileAuditMonitor). Position 0 wie in der Spec-Vorlage.
 
 .PARAMETER PublishPath
-    Ausgabe von „dotnet publish“ des WatcherService (enthält SmbFileAuditMonitor.WatcherService.exe). Position 1.
+    Ausgabe von dotnet publish des WatcherService (enthält SmbFileAuditMonitor.WatcherService.exe). Position 1.
 
 .PARAMETER InstallPath
     Installationsverzeichnis; Standard %ProgramFiles%\SmbFileAuditMonitor\Watcher. Position 2.
@@ -103,7 +103,7 @@
     Wert von DOTNET_ENVIRONMENT (wählt appsettings.<Environment>.json). Position 4.
 
 .PARAMETER ServiceAccount
-    Dienstkonto: LocalSystem, gMSA („DOMÄNE\name$“) oder Dienstbenutzer. Position 5. Mit -Uninstall -PurgeData nur
+    Dienstkonto: LocalSystem, gMSA (DOMÄNE\name$) oder Dienstbenutzer. Position 5. Mit -Uninstall -PurgeData nur
     nötig, wenn der Dienst schon entfernt ist: dann sind die Rechte dieses Kontos im Datenverzeichnis zulässig.
 
 .PARAMETER ServiceAccountPassword
@@ -419,7 +419,7 @@ function Get-SecretImportScript {
 $script:SystemSid = 'S-1-5-18'
 $script:AdministratorsSid = 'S-1-5-32-544'
 $script:EventLogReadersSid = 'S-1-5-32-573'
-# GUID der „Default Domain Controllers Policy“ (in jeder Domäne gleich, keine Domänen-ID)
+# GUID der Default Domain Controllers Policy (in jeder Domäne gleich, keine Domänen-ID)
 $script:DefaultDcPolicyGuid = '{6AC1786C-016F-11D2-945F-00C04fB984F9}'
 $script:DefaultDcPolicyName = 'Default Domain Controllers Policy'
 
@@ -437,7 +437,7 @@ function Test-UserRightDefined {
 }
 
 function Get-DcPolicyRightConflicts {
-    # Benutzerrechte, deren Zustand auf einem DC von der GPO „Default Domain Controllers Policy“ überschrieben würde.
+    # Benutzerrechte, deren Zustand auf einem DC von der GPO Default Domain Controllers Policy überschrieben würde.
     # Present: GPO legt das Recht ohne das Dienstkonto fest (Vergabe hält nicht). Absent: GPO enthält das Dienstkonto noch.
     param(
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$PolicyLines,
@@ -556,12 +556,23 @@ function Get-AceAccessMask {
     return [int64]0x1F01FF
 }
 
+function Resolve-AccountNameToSid {
+    # Kontoname -> SID; $null, wenn nicht auflösbar
+    param([Parameter(Mandatory = $true)][string]$Name)
+    try { return (New-Object System.Security.Principal.NTAccount $Name).Translate([System.Security.Principal.SecurityIdentifier]).Value }
+    catch { return $null }
+}
+
 function Get-UserRightSids {
-    # Liest die SIDs eines Benutzerrechts aus einem secedit-Export
+    # Liest die SIDs eines Benutzerrechts aus einem secedit-Export. secedit schreibt auflösbare Konten (z. B. gMSAs)
+    # mit Namen statt *SID; diese werden in SIDs übersetzt, damit ein erneuter Lauf das Recht als vorhanden erkennt.
     param([Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$SeceditLines, [Parameter(Mandatory = $true)][string]$Right)
     foreach ($line in $SeceditLines) {
         if ($line -match "^\s*$([regex]::Escape($Right))\s*=\s*(.*)$") {
-            return [string[]]@($Matches[1].Split(',') | ForEach-Object { $_.Trim().TrimStart('*') } | Where-Object { $_ })
+            return [string[]]@($Matches[1].Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object {
+                    if ($_.StartsWith('*')) { $_.TrimStart('*') }
+                    else { $sid = Resolve-AccountNameToSid -Name $_; if ($sid) { $sid } else { $_ } }
+                })
         }
     }
     return [string[]]@()
@@ -743,7 +754,7 @@ function Get-ComputerDomainRole {
 }
 
 function Resolve-SidName {
-    # Kontoname ohne Domänen-/BUILTIN-Präfix in der Sprache des Systems (z. B. „Ereignisprotokollleser“)
+    # Kontoname ohne Domänen-/BUILTIN-Präfix in der Sprache des Systems (z. B. Ereignisprotokollleser)
     param([Parameter(Mandatory = $true)][string]$Sid)
     $name = (New-Object System.Security.Principal.SecurityIdentifier($Sid)).Translate([System.Security.Principal.NTAccount]).Value
     return $name.Substring($name.LastIndexOf('\') + 1)
@@ -777,7 +788,7 @@ function Remove-AdsiGroupMemberSid {
 }
 
 function Get-DomainControllerPolicyLines {
-    # GptTmpl.inf der „Default Domain Controllers Policy“ über die SYSVOL-Freigabe des DCs; $null, wenn nicht lesbar
+    # GptTmpl.inf der Default Domain Controllers Policy über die SYSVOL-Freigabe des DCs; $null, wenn nicht lesbar
     try {
         $domain = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).Domain
         $path = '\\{0}\SYSVOL\{1}\Policies\{2}\MACHINE\Microsoft\Windows NT\SecEdit\GptTmpl.inf' -f $env:COMPUTERNAME, $domain, $script:DefaultDcPolicyGuid
@@ -1609,17 +1620,17 @@ function Add-EventLogReadersMembership {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([Parameter(Mandatory = $true)][string]$Sid, [switch]$DomainController)
     if ($DomainController) {
-        Write-Warning 'Domänencontroller: „Event Log Readers“ (S-1-5-32-573) ist eine domänenlokale Gruppe unter CN=Builtin; die Mitgliedschaft des Dienstkontos wirkt domänenweit auf allen Domänencontrollern.'
+        Write-Warning 'Domänencontroller: Event Log Readers (S-1-5-32-573) ist eine domänenlokale Gruppe unter CN=Builtin; die Mitgliedschaft des Dienstkontos wirkt domänenweit auf allen Domänencontrollern.'
     }
     $members = @(Get-EventLogReadersMemberSids -DomainController:$DomainController)
     $others = @($members | Where-Object { $_ -ne $Sid })
     if ($others.Count -gt 0) {
-        Write-Warning ('Die Gruppe „Event Log Readers“ enthält {0} weitere(s) Mitglied(er); vorgesehen ist nur das Dienstkonto.' -f $others.Count)
+        Write-Warning ('Die Gruppe Event Log Readers enthält {0} weitere(s) Mitglied(er); vorgesehen ist nur das Dienstkonto.' -f $others.Count)
     }
     if ($members -contains $Sid) { return $false }
     if (-not $PSCmdlet.ShouldProcess('Event Log Readers', 'Dienstkonto aufnehmen')) { return $false }
     Add-EventLogReadersMemberSid -Sid $Sid -DomainController:$DomainController
-    Write-InstallStep 'Dienstkonto in „Event Log Readers“ aufgenommen.'
+    Write-InstallStep 'Dienstkonto in Event Log Readers aufgenommen.'
     return $true
 }
 
@@ -1646,7 +1657,7 @@ function Revoke-UserRightFromSid {
 }
 
 function Test-DcPolicyUserRights {
-    # Auf einem DC steuert die GPO „Default Domain Controllers Policy“ die Benutzerrechte; eine lokale Vergabe per
+    # Auf einem DC steuert die GPO Default Domain Controllers Policy die Benutzerrechte; eine lokale Vergabe per
     # secedit wird beim nächsten Richtlinienabgleich überschrieben. Gibt die Anzahl der Befunde zurück (je eine Warnung).
     param(
         [Parameter(Mandatory = $true)][string]$Sid,
@@ -1657,16 +1668,16 @@ function Test-DcPolicyUserRights {
     $gpo = $script:DefaultDcPolicyName
     $lines = Get-DomainControllerPolicyLines
     if ($null -eq $lines) {
-        Write-Warning ('Domänencontroller: Die GPO „{0}“ konnte nicht gelesen werden; ob die Benutzerrechte {1} für das Dienstkonto {2} erhalten bleiben bzw. entfernt sind, ist ungeprüft. Die GPO legt diese Rechte auf Domänencontrollern fest und überschreibt lokale Einstellungen; dort prüfen (Computerkonfiguration > Richtlinien > Windows-Einstellungen > Sicherheitseinstellungen > Lokale Richtlinien > Zuweisen von Benutzerrechten).' -f $gpo, ($rights -join ' und '), $Account)
+        Write-Warning ('Domänencontroller: Die GPO {0} konnte nicht gelesen werden; ob die Benutzerrechte {1} für das Dienstkonto {2} erhalten bleiben bzw. entfernt sind, ist ungeprüft. Die GPO legt diese Rechte auf Domänencontrollern fest und überschreibt lokale Einstellungen; dort prüfen (Computerkonfiguration > Richtlinien > Windows-Einstellungen > Sicherheitseinstellungen > Lokale Richtlinien > Zuweisen von Benutzerrechten).' -f $gpo, ($rights -join ' und '), $Account)
         return 1
     }
     $conflicts = @(Get-DcPolicyRightConflicts -PolicyLines $lines -Rights $rights -Sid $Sid -Account $Account -Expect $Expect)
     foreach ($right in $conflicts) {
         if ($Expect -eq 'Present') {
-            Write-Warning ('Domänencontroller: Die GPO „{0}“ legt das Benutzerrecht {1} fest, ohne das Dienstkonto {2}. Die lokale Vergabe wird beim nächsten Richtlinienabgleich überschrieben; das Dienstkonto in der GPO unter „Zuweisen von Benutzerrechten“ für {1} ergänzen.' -f $gpo, $right, $Account)
+            Write-Warning ('Domänencontroller: Die GPO {0} legt das Benutzerrecht {1} fest, ohne das Dienstkonto {2}. Die lokale Vergabe wird beim nächsten Richtlinienabgleich überschrieben; das Dienstkonto in der GPO unter Zuweisen von Benutzerrechten für {1} ergänzen.' -f $gpo, $right, $Account)
         }
         else {
-            Write-Warning ('Domänencontroller: Die GPO „{0}“ enthält das Dienstkonto {2} weiterhin im Benutzerrecht {1}; es wird beim nächsten Richtlinienabgleich wieder vergeben. Den Eintrag in der GPO entfernen.' -f $gpo, $right, $Account)
+            Write-Warning ('Domänencontroller: Die GPO {0} enthält das Dienstkonto {2} weiterhin im Benutzerrecht {1}; es wird beim nächsten Richtlinienabgleich wieder vergeben. Den Eintrag in der GPO entfernen.' -f $gpo, $right, $Account)
         }
     }
     return $conflicts.Count
@@ -1863,7 +1874,7 @@ function Install-Watcher {
     # --- Rechte des Dienstkontos ---
     $dcPolicyFindings = 0
     if ($kind -eq 'System') {
-        Write-InstallStep 'LocalSystem: Gruppe „Event Log Readers“ und Benutzerrechte sind nicht erforderlich.'
+        Write-InstallStep 'LocalSystem: Gruppe Event Log Readers und Benutzerrechte sind nicht erforderlich.'
     }
     else {
         $isDc = Test-DomainControllerRole -DomainRole (Get-ComputerDomainRole)
@@ -1890,7 +1901,7 @@ function Install-Watcher {
     $summary = 'Keine Änderungen erforderlich.'
     if ($changes -gt 0) { $summary = "Fertig ($changes Änderung(en))." }
     if ($dcPolicyFindings -gt 0) {
-        $summary += (' ACHTUNG: Benutzerrechte des Dienstkontos auf dem Domänencontroller sind nicht gesichert; GPO „{0}“ anpassen (siehe Warnungen).' -f $script:DefaultDcPolicyName)
+        $summary += (' ACHTUNG: Benutzerrechte des Dienstkontos auf dem Domänencontroller sind nicht gesichert; GPO {0} anpassen (siehe Warnungen).' -f $script:DefaultDcPolicyName)
     }
     Write-InstallStep $summary
 }
@@ -1932,7 +1943,7 @@ function Uninstall-Watcher {
             if (@(Get-EventLogReadersMemberSids -DomainController:$isDc) -contains $sid -and
                 $PSCmdlet.ShouldProcess('Event Log Readers', 'Dienstkonto entfernen')) {
                 Remove-EventLogReadersMemberSid -Sid $sid -DomainController:$isDc
-                Write-InstallStep 'Dienstkonto aus „Event Log Readers“ entfernt.'
+                Write-InstallStep 'Dienstkonto aus Event Log Readers entfernt.'
                 $changes++
             }
             foreach ($right in 'SeSecurityPrivilege', 'SeServiceLogonRight') {

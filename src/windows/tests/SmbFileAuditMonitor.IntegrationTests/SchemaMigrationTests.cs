@@ -23,6 +23,8 @@ public sealed class SchemaMigrationTests : IAsyncLifetime
         "migrations/008-dead-letter-admin-procs.sql",
         "migrations/009-app-settings.sql",
         "migrations/010-watcher-settings-proc.sql",
+        "migrations/012-jwt-revocations.sql",
+        "migrations/013-ml-scoring-permission.sql",
     ];
 
     private readonly MsSqlContainer _container = SqlTestContainer.Create();
@@ -150,6 +152,12 @@ public sealed class SchemaMigrationTests : IAsyncLifetime
         Assert.Contains("role_webapp|DENY|EXECUTE|TYPE|AuditEventBatch|0", webappRights);
         // Issue #28: Ledger-Verifikation unter dem Web-App-Konto
         Assert.Contains("role_webapp|GRANT|VIEW LEDGER CONTENT|DATABASE||0", webappRights);
+        // Issue #71: JWT-Sperrliste
+        foreach (var right in new[] { "SELECT", "INSERT", "UPDATE", "DELETE" })
+            Assert.Contains($"role_webapp|GRANT|{right}|OBJECT_OR_COLUMN|JwtRevocations|0", webappRights);
+        // ML-Bewertung schreibt nur in FileAuditEventScores (Issue #70), das Ledger bleibt gesperrt
+        Assert.Contains("role_webapp|GRANT|INSERT|OBJECT_OR_COLUMN|FileAuditEventScores|0", webappRights);
+        Assert.Contains("role_webapp|DENY|UPDATE|OBJECT_OR_COLUMN|FileAuditEvents|0", webappRights);
         Assert.Contains("role_webapp|DENY|EXECUTE|TYPE|EventKeyBatch|0", webappRights);
         Assert.Equal(4, watcherRights.Count(p => p.StartsWith("role_watcher|DENY|EXECUTE|OBJECT_OR_COLUMN|usp_Admin_", StringComparison.Ordinal)));
         // Issue #23: Prüfergebnisse nur über usp_Watcher_RecordAuditConfigCheck, kein direktes INSERT

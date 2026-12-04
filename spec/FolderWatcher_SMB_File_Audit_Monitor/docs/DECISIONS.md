@@ -51,11 +51,10 @@ Read before proposing changes to these areas. Last updated 2026-10-17.
 - **WebApp hosting**: IIS (ASP.NET Core Module), not a self-hosted Kestrel
   Windows Service, in both environments — per spec ("Web App deployment to
   IIS (Windows Auth + JWT dual scheme)")
-- **SQL auth mode**: production uses Integrated Security throughout (AD
-  service accounts mapped to role_watcher/role_webapp, no SQL password
-  anywhere); lab's Dockerized SQL has no AD machine account, so it uses SQL
-  logins (sfam_dev / sfam_webapp) with a password injected from DPAPI at
-  runtime, never committed to appsettings
+- **SQL auth mode** (geändert 2026-12-03, #37): Integrated Security (Kerberos) in
+  allen Umgebungen, auch im Lab. Der Linux-SQL-Server des Labs erhält dafür ein
+  AD-Dienstkonto mit Keytab (`src/windows/deploy/lab/`); die frühere Lab-Ausnahme
+  mit SQL-Logins und Passwort aus DPAPI entfällt. Kein SQL-Passwort existiert.
 - **Installer self-healing scope** (deploy/): limited to infrastructure
   plumbing (sqlcmd, IIS role, Hosting Bundle, SPN best-effort). Deliberately
   NOT self-healed: WinRM enablement (no remote Enable-PSRemoting over WMI),
@@ -97,3 +96,50 @@ Read before proposing changes to these areas. Last updated 2026-10-17.
   Jeder Lauf
   wird über `usp_Watcher_RecordScrub` in `EventLogScrubRecords` protokolliert;
   das direkte INSERT-Recht von `role_watcher` darauf entfällt (Migration 006)
+- **Ordner-Anlagen attribuieren (2026-12-02, Issue #57, Option C)**: Die
+  Freigaben-SACL erhält zusätzlich „Jeder, Erfolg, ListDirectory, nur Ordner
+  (ContainerInherit)“. `mkdir` öffnet den neuen Ordner nur mit Lesezugriff;
+  das dabei geschriebene 4656 (Maske `0x100081`) ist der einzige
+  Benutzernachweis (AddSubdirectory am Elternordner wird von Windows nicht
+  protokolliert, Option B im Lab wirkungslos). Der Korrelator paart ein
+  Ordner-Create mit einem Lese-4656/4663 am selben Pfad (`Matched`) und
+  verwirft ungepaarte Lese-Ereignisse auf Ordnern immer, auf Dateien nur ohne
+  `EnableReadAuditing`; auf Dateien zählt als Auflisten nur eine reine
+  Ordner-Öffnung (Maske höchstens ListDirectory, Traverse, ReadEa,
+  ReadAttributes, SYNCHRONIZE). Absicherung (Sicherheitsprüfung): Die
+  Ordner-Eigenschaft wird beim Eingang bestimmt; wurde der Pfad im Zeitraum
+  angelegt, gelöscht oder umbenannt, oder ist die Freigabe nicht auflösbar,
+  bleibt das Lesen erhalten (kein Unterdrücken von Dateilesen durch Austausch
+  gegen einen Ordner). Im Abgleich (Reconciliation, Rescan) belegt ein Lesen
+  keine Ordner-Anlage, weil dort nur die Änderungszeit des Ordners bekannt ist;
+  nachgetragene Ordner-Anlagen bleiben ohne Subjekt. Die SACL-Prüfung verlangt den Eintrag;
+  `src/windows/deploy/set-share-sacl.ps1` setzt ihn. Preis: zusätzliche
+  Security-Log-Ereignisse bei jedem Durchsuchen (Messung in ENVIRONMENT.md).
+- **Live-Abonnement des Security-Logs (2026-12-03, Issue #64)**: Die
+  Startgrenze wird über ein EventBookmark gesetzt, nie über `EventRecordID` im
+  XPath-Filter: Ein Abonnement mit RecordId-Filter liefert auf Windows Server
+  2016 keine neuen Ereignisse (gemessen auf util01).
+- **Gesamtinstaller und Dienstkonten (2026-12-03, #37)**:
+  - Alle Dienste laufen unter gMSAs, keine Passwörter: je Dateiserver ein eigenes
+    Watcher-gMSA, ein gMSA für den IIS-App-Pool. Abrufberechtigt ist nur das
+    Computerkonto des eigenen Hosts (direkt, ohne Gruppe); ein von mehreren Hosts
+    abrufbares gMSA lehnt der Installer ab (Trennung der Server, keine DC-Rechte für
+    Konten, die Mitgliedsserver abrufen können). Jede Server-Zeile wird nur an den
+    Login ihres eigenen Servers gebunden.
+  - Der KDS-Stammschlüssel ist eine einmalige Domänen-Voraussetzung, kein
+    Installer-Schritt (Lab: zurückdatiert, Produktion: 10 Stunden warten).
+  - `src/windows/deploy/install-all.ps1` ersetzt `install-lab.ps1` und die
+    Spec-Entwürfe `SPEC/deploy/install-*.ps1`. Er läuft lokal auf jedem Host (Rollen
+    aus dem Manifest), nicht über WinRM, weil eine Remote-Sitzung kein Kerberos-Ticket
+    für den SQL Server weiterreicht. Er legt SQL-Logins und Rollen selbst an
+    (abweichend vom Spec-Entwurf, der das nur prüfte): das ausführende Konto ist ohnehin
+    sysadmin, und nur so ist die Installation unbeaufsichtigt.
+  - Benutzerrechte auf Domänencontrollern: nur in Rechten, die die Default Domain
+    Controllers Policy bereits festlegt, wird die SID dort ergänzt; nicht festgelegte
+    Rechte werden lokal vergeben (eine neue GPO-Zeile würde das Recht auf allen DCs auf
+    das gMSA beschränken).
+  - Installer-Daten (letzter geprüfter Stand mit SHA-256-Prüfsummen, Sicherungen) und
+    Web-App-Geheimnisse liegen in eigenen Verzeichnissen neben
+    `%ProgramData%\SmbFileAuditMonitor` (dort hat das Watcher-Konto Vollzugriff).
+  - Web-App: LDAP-Dienst-Bind ohne Bind-Geheimnisse über Negotiate als App-Pool-gMSA;
+    die Geheimnisse `LdapBindUser`/`LdapBindPassword` sind optional.

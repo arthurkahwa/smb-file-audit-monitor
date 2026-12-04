@@ -7,12 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SmbFileAuditMonitor.Shared\SmbFileAuditMonitor.Shared.csproj" />
+    <!-- Anomalie-Modell: RandomizedPcaTrainer (Spec Component 2.1/2.4); Zeitplan: Cron-Ausdruck (MlSettings:RetrainingScheduleCron) -->
+    <PackageReference Include="Microsoft.ML" Version="5.0.1" />
+    <PackageReference Include="Cronos" Version="0.11.1" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML" Version="3.0.1" />
-    <PackageReference Include="Microsoft.ML.TimeSeries" Version="3.0.1" />
+    <InternalsVisibleTo Include="SmbFileAuditMonitor.ML.Tests" />
   </ItemGroup>
 
 </Project>

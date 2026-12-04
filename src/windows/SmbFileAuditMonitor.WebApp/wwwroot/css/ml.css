@@ -1,0 +1,7 @@
+/* ml.css – ML-Insights (Issue #33/#70). Nur Tokens aus theme.css, keine Farbwerte. */
+.ml-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;margin-bottom:14px}
+.ml-chart{position:relative;height:240px;padding:10px 12px}
+#modelHealth .pv{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+#riskyRows .c-path{font-family:var(--mono);font-size:12px;word-break:break-all}
+#retrainBtn[aria-busy="true"]{opacity:.6;cursor:progress}
+@media (max-width:520px){.ml-grid{grid-template-columns:1fr}}

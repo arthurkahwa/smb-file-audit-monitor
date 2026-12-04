@@ -14,6 +14,12 @@ public static class SaclRequirements
     /// <summary>ReadData; nur bei <c>EnableReadAuditing</c> zusätzlich verlangt.</summary>
     public const uint ReadDataMask = 0x1;
 
+    /// <summary>
+    /// ListDirectory (= ReadData) auf allen Ordnern, vererbt nur an Unterordner (ContainerInherit; #57, Option C):
+    /// <c>mkdir</c> öffnet den neuen Ordner nur mit Lesezugriff, erst dieser Eintrag liefert den Benutzer der Anlage.
+    /// </summary>
+    public const uint DirectoryListMask = 0x1;
+
     /// <summary>GENERIC_ALL; deckt alle spezifischen Rechte ab.</summary>
     public const uint GenericAll = 0x10000000;
 

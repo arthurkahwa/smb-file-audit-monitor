@@ -8,7 +8,7 @@ Web-App (ohne Anmeldung, nicht rate-limitiert):
 
 - `GET /health/live`: Prozess läuft, keine Abhängigkeiten.
 - `GET /health/ready`: zusätzlich SQL erreichbar (Verbindungstest mit 5 s Zeitlimit); Fehlerdetails stehen nicht in der Antwort.
-- `GET /metrics`: Prometheus-Format, ohne Identitäten. Optional zusätzlich OTLP über `Telemetry:OtlpEndpoint`.
+- `GET /metrics`: Prometheus-Format, ohne Identitäten; nur mit Bearer-Token einer Auditor-/Admin-Rolle (`Telemetry:AllowAnonymousMetrics`, Standard `false`). Optional zusätzlich OTLP über `Telemetry:OtlpEndpoint`.
 
 Der Watcher hat keinen HTTP-Endpunkt; Metriken gehen per OTLP an `Telemetry:OtlpEndpoint` (z. B. an einen Collector). Der Meter heißt `SmbFileAuditMonitor`; vorhandene Messgrößen:
 
@@ -22,9 +22,12 @@ Der Watcher hat keinen HTTP-Endpunkt; Metriken gehen per OTLP an `Telemetry:Otlp
 | `smbaudit.spool.depth` | Einträge im Spool |
 | `smbaudit.sql.write.duration` / `smbaudit.sql.batch.size` | Dauer und Größe der Ledger-Schreibvorgänge |
 | `smbaudit.deadletter.events` | Dead-Letter geschrieben, erneut eingespielt, verworfen |
+| `smbaudit.deadletter.pending` | Bestand offener Dead-Letter (Status `Pending`) laut Datenbank, nur Web-App, einmal je Minute aktualisiert |
 | `smbaudit.ledger.verifications` | Ledger-Prüfungen je Ergebnis |
 | `smbaudit.scrub.events` | Scrubber-Ereignisse |
 | `smbaudit.reconciliation.discrepancies` | per Abgleich rekonstruierte Ereignisse |
+
+Traces (Quelle `SmbFileAuditMonitor`, Export per OTLP): `correlation.drain` und `ledger.insert` im Watcher, `eventfeed.publish` (Versand an SignalR, Tag `event.count`) und die ASP.NET-Core-Anfragen in der Web-App. Fehlerantworten tragen die `traceId` im `ProblemDetails`.
 
 Alarmschwellen sind nicht festgelegt. Sinnvolle Kandidaten sind ein dauerhaft wachsender `spool.depth`, jedes Ergebnis `TamperDetected`, ein Server ohne aktuellen Heartbeat (offline ab dem Doppelten von `Servers:HeartbeatIntervalSeconds`) und ein wachsender Dead-Letter-Bestand.
 

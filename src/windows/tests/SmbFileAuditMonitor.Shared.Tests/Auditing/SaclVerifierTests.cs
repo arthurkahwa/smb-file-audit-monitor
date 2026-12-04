@@ -19,6 +19,10 @@ public class SaclVerifierTests
         bool inheritOnly = false, bool container = true, bool objects = true, bool noPropagate = false) =>
         new(sid, mask, success, failure, inheritOnly, container, objects, noPropagate);
 
+    // #57: ListDirectory nur auf Ordnern (ContainerInherit), belegt den Benutzer einer Ordner-Anlage
+    private static SaclAuditRule FolderList(uint mask = ReadData, bool objects = false, bool noPropagate = false) =>
+        Rule(mask: mask, objects: objects, noPropagate: noPropagate);
+
     private sealed class FakePolicy : IAuditPolicyReader
     {
         public Dictionary<AuditSubcategory, AuditPolicyReading> Readings { get; } = new()
@@ -39,7 +43,7 @@ public class SaclVerifierTests
 
     private sealed class FakeSacl : ISaclReader
     {
-        public SaclReadResult Result { get; set; } = SaclReadResult.Ok([Rule()]);
+        public SaclReadResult Result { get; set; } = SaclReadResult.Ok([Rule(), FolderList()]);
         public Exception? Throw { get; set; }
         public List<string> Paths { get; } = [];
 
@@ -72,6 +76,37 @@ public class SaclVerifierTests
         Assert.Null(result.FileShareAuditPolicyOk);
         Assert.Equal([AuditSubcategory.FileSystem], _policy.Calls);
         Assert.Equal([@"D:\Shares\Finance"], _sacl.Paths);
+    }
+
+    [Fact]
+    public async Task OhneAuflistenAufOrdnern_istSaclNichtVollstaendig()
+    {
+        _sacl.Result = SaclReadResult.Ok([Rule()]);
+
+        var result = await Sut().VerifyAsync(Share(), CancellationToken.None);
+
+        Assert.False(result.SaclPresent);
+        Assert.Contains("ListDirectory", result.Detail, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string, SaclAuditRule, bool> AuflistenVarianten => new()
+    {
+        { "nur Ordner (ContainerInherit)", FolderList(), true },
+        { "Ordner und Dateien (Lese-Überwachung)", FolderList(objects: true), true },
+        { "nur direkte Unterordner", FolderList(noPropagate: true), false },
+        { "nur Dateien", Rule(mask: ReadData, container: false), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(AuflistenVarianten))]
+    public async Task AuflistenAufOrdnern_mussAnAlleUnterordnerVererbtWerden(string szenario, SaclAuditRule list, bool erwartet)
+    {
+        _sacl.Result = SaclReadResult.Ok([Rule(), list]);
+
+        var result = await Sut().VerifyAsync(Share(), CancellationToken.None);
+
+        Assert.Equal(erwartet, result.SaclPresent);
+        Assert.False(string.IsNullOrEmpty(szenario));
     }
 
     [Fact]
@@ -163,7 +198,7 @@ public class SaclVerifierTests
     [InlineData("s-1-1-0")]
     public async Task ErfolgsRegel_fuerJederOderAuthentifizierte_genuegt(string sid)
     {
-        _sacl.Result = SaclReadResult.Ok([Rule(sid)]);
+        _sacl.Result = SaclReadResult.Ok([Rule(sid), FolderList()]);
 
         Assert.True((await Sut().VerifyAsync(Share(), CancellationToken.None)).SaclPresent);
     }
@@ -208,7 +243,7 @@ public class SaclVerifierTests
     [Fact]
     public async Task RechteAufMehrereRegelnVerteilt_werdenVereinigt()
     {
-        _sacl.Result = SaclReadResult.Ok([Rule(mask: 0x10000 | 0x2), Rule(sid: AuthenticatedUsers, mask: Required)]);
+        _sacl.Result = SaclReadResult.Ok([Rule(mask: 0x10000 | 0x2), Rule(sid: AuthenticatedUsers, mask: Required), FolderList()]);
 
         Assert.True((await Sut().VerifyAsync(Share(), CancellationToken.None)).SaclPresent);
     }
@@ -221,6 +256,7 @@ public class SaclVerifierTests
         [
             Rule(container: false, objects: false),
             Rule(inheritOnly: true),
+            FolderList(),
         ]);
 
         Assert.True((await Sut().VerifyAsync(Share(), CancellationToken.None)).SaclPresent);
@@ -245,7 +281,7 @@ public class SaclVerifierTests
     [Fact]
     public async Task FremdeRegelenNebenGueltiger_stoeren_nicht()
     {
-        _sacl.Result = SaclReadResult.Ok([Rule(sid: ForeignSid, mask: 1), Rule()]);
+        _sacl.Result = SaclReadResult.Ok([Rule(sid: ForeignSid, mask: 1), Rule(), FolderList()]);
 
         Assert.True((await Sut().VerifyAsync(Share(), CancellationToken.None)).SaclPresent);
     }

@@ -3,8 +3,9 @@
 BeforeAll {
     $script:DeployDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:RepoRoot = (Resolve-Path (Join-Path $script:DeployDir '..' '..' '..')).Path
-    $script:KitScripts = @('install-lab.ps1', 'smoke-test.ps1', 'verify-smoke-test.ps1', 'lab.manifest.example.psd1') |
-        ForEach-Object { Join-Path $script:DeployDir $_ }
+    $script:KitScripts = @(@('install-all.ps1', 'install-service.ps1', 'smoke-test.ps1', 'verify-smoke-test.ps1', 'deployment.example.psd1') |
+            ForEach-Object { Join-Path $script:DeployDir $_ }) +
+        @(Get-ChildItem -LiteralPath (Join-Path $script:DeployDir 'lib'), (Join-Path $script:DeployDir 'lab') -Filter '*.ps1' | ForEach-Object { $_.FullName })
     $script:CodeFiles = @(Get-ChildItem -LiteralPath $script:DeployDir -Recurse -File -Include '*.ps1', '*.psd1', '*.sql', '*.sh' |
         Where-Object { $_.FullName -notlike (Join-Path $script:DeployDir 'tests' '*') })
 
@@ -22,8 +23,9 @@ BeforeAll {
 }
 
 Describe 'Testkit-Skripte' {
-    It '<_> existiert' -TestCases @('install-lab.ps1', 'smoke-test.ps1', 'verify-smoke-test.ps1', 'lab.manifest.example.psd1',
-                                    'sql/lab-prepare-watcher.sql', 'sql/smoke-ledger-rows.sql', 'tools/labsql.sh', 'README.md') {
+    It '<_> existiert' -TestCases @('install-all.ps1', 'install-service.ps1', 'smoke-test.ps1', 'verify-smoke-test.ps1',
+                                    'deployment.example.psd1', 'build-kit.sh', 'lib/sql.ps1', 'lib/ad.ps1', 'lib/fileserver.ps1',
+                                    'lib/webapp.ps1', 'sql/smoke-ledger-rows.sql', 'tools/labsql.sh', 'README.md') {
         Join-Path $script:DeployDir $_ | Should -Exist
     }
 
@@ -71,16 +73,10 @@ Describe 'Keine Umgebungswerte im Code' {
 }
 
 Describe 'SQL-Skripte' {
-    It '<_> setzt QUOTED_IDENTIFIER in jedem Batch mit Anweisungen' -TestCases @('lab-prepare-watcher.sql', 'smoke-ledger-rows.sql') {
+    It '<_> setzt QUOTED_IDENTIFIER in jedem Batch mit Anweisungen' -TestCases @('smoke-ledger-rows.sql') {
         $batches = @(Get-BatchesWithStatements (Join-Path $script:DeployDir 'sql' $_))
         $batches.Count | Should -BeGreaterThan 0
         foreach ($b in $batches) { $b | Should -Match '(?i)SET QUOTED_IDENTIFIER ON' }
-    }
-
-    It 'lab-prepare-watcher.sql nimmt alle Umgebungswerte als sqlcmd-Variablen' {
-        $text = [System.IO.File]::ReadAllText((Join-Path $script:DeployDir 'sql' 'lab-prepare-watcher.sql'))
-        foreach ($v in 'WATCHER_PW', 'WATCHER_LOGIN', 'MACHINE', 'UNC', 'LOCALPATH', 'SHARE_NAME') { $text | Should -Match ([regex]::Escape('$(' + $v + ')')) }
-        $text | Should -Not -Match "N'folderwatcher'"
     }
 
     It 'smoke-ledger-rows.sql liefert genau die Spalten der Prüfung' {
@@ -91,20 +87,20 @@ Describe 'SQL-Skripte' {
     }
 }
 
-Describe 'Lab-Manifest' {
-    It 'das echte Manifest ist von git ausgeschlossen, das Beispiel nicht' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
+Describe 'Bereitstellungsmanifest' {
+    It 'echte Manifeste sind von git ausgeschlossen, das Beispiel nicht' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Push-Location $script:RepoRoot
         try {
-            & git check-ignore -q 'src/windows/deploy/lab.manifest.psd1'
+            & git check-ignore -q 'src/windows/deploy/deployment.lab.psd1'
             $LASTEXITCODE | Should -Be 0
-            & git check-ignore -q 'src/windows/deploy/lab.manifest.example.psd1'
+            & git check-ignore -q 'src/windows/deploy/deployment.example.psd1'
             $LASTEXITCODE | Should -Be 1
         }
         finally { Pop-Location }
     }
 
-    It 'das Beispiel enthält nur bekannte Schlüssel und keine Geheimnisse' {
-        . (Join-Path $script:DeployDir 'install-lab.ps1')
-        { Read-LabManifest -Path (Join-Path $script:DeployDir 'lab.manifest.example.psd1') } | Should -Not -Throw
+    It 'das Beispiel ist ein gültiges Manifest ohne Geheimnisse' {
+        . (Join-Path $script:DeployDir 'install-all.ps1')
+        { Read-DeploymentManifest -Path (Join-Path $script:DeployDir 'deployment.example.psd1') } | Should -Not -Throw
     }
 }

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using SmbFileAuditMonitor.Shared.Ledger;
+using SmbFileAuditMonitor.Shared.Privacy;
 using SmbFileAuditMonitor.WebApp.Auth;
 using SmbFileAuditMonitor.WebApp.Events;
 
@@ -17,7 +18,7 @@ public static class LedgerEndpoints
         var ledger = app.MapGroup("/api/ledger");
         ledger.MapGet("/status", GetStatusAsync).RequireAuthorization(AuthPolicies.Auditor);
         ledger.MapGet("/history", GetHistoryAsync).RequireAuthorization(AuthPolicies.Auditor);
-        ledger.MapPost("/verify", Verify).RequireAuthorization(AuthPolicies.AdminOnly);
+        ledger.MapPost("/verify", VerifyAsync).RequireAuthorization(AuthPolicies.AdminOnly);
         app.MapGet("/api/deadletters", GetDeadLettersAsync).RequireAuthorization(AuthPolicies.Auditor);
         return app;
     }
@@ -49,7 +50,8 @@ public static class LedgerEndpoints
         return Results.Ok(new LedgerHistoryDto(result.Items.Select(LedgerMapping.ToDto).ToList(), result.Page, result.PageSize, result.Total));
     }
 
-    private static IResult Verify(HttpContext http, ILedgerVerifyTrigger trigger, LedgerState state, IConfiguration configuration)
+    private static async Task<IResult> VerifyAsync(
+        HttpContext http, ILedgerVerifyTrigger trigger, LedgerState state, IConfiguration configuration, IAppAuditLog audit, CancellationToken ct)
     {
         // Ein Browser sendet Negotiate-Zugangsdaten ambient mit: fremde Origins dürfen keine Prüfung anstoßen (CSRF)
         if (!HubOriginGuard.IsAllowed(http.Request, HubOriginGuard.LoadAllowed(configuration)))
@@ -62,6 +64,11 @@ public static class LedgerEndpoints
             return Problem(http, StatusCodes.Status503ServiceUnavailable, "Die Ledger-Verifikation ist nicht konfiguriert.");
         }
 
+        // Erst protokollieren, dann auslösen: eine manuelle Prüfung ohne Spur gibt es nicht
+        await audit.WriteAsync(
+            new AppAuditEntry(http.User.Identity?.Name is { Length: > 0 } name ? name : "unbekannt", "LedgerVerifyTriggered", "Ledger", "-",
+                null, "Success", http.Connection.RemoteIpAddress?.ToString()),
+            ct).ConfigureAwait(false);
         trigger.TryTrigger();
         return Results.Accepted();
     }

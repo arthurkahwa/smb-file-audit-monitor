@@ -26,6 +26,10 @@ internal sealed class FakeServerStore : IServerOverviewQuery, IServerAdmin
         new(12, 2, "FS02", @"\\FS02\Plaene", "Plaene", true, false, true, false, null, null, new AuditStatusDto("AuditingNotConfigured", "Critical", Beat)),
     ];
 
+    public string? ServerSourceIp { get; private set; }
+
+    public string? ShareSourceIp { get; private set; }
+
     public int? LastServerFilter { get; private set; }
 
     public (int Id, string Actor, UpdateServerDto Dto)? ServerUpdate { get; private set; }
@@ -47,14 +51,16 @@ internal sealed class FakeServerStore : IServerOverviewQuery, IServerAdmin
     public Task<ShareDto?> GetShareAsync(int id, CancellationToken cancellationToken) =>
         Task.FromResult(Shares.FirstOrDefault(s => s.Id == id));
 
-    public Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, CancellationToken cancellationToken)
+    public Task<bool> UpdateServerAsync(int id, UpdateServerDto dto, string actor, string? sourceIp, CancellationToken cancellationToken)
     {
+        ServerSourceIp = sourceIp;
         ServerUpdate = (id, actor, dto);
         return Task.FromResult(Servers.Any(s => s.Id == id));
     }
 
-    public Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, CancellationToken cancellationToken)
+    public Task<bool> UpdateShareAsync(int id, UpdateShareDto dto, string actor, string? sourceIp, CancellationToken cancellationToken)
     {
+        ShareSourceIp = sourceIp;
         ShareUpdate = (id, actor, dto);
         return Task.FromResult(Shares.Any(s => s.Id == id));
     }

@@ -1,6 +1,7 @@
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using SmbFileAuditMonitor.Shared.Telemetry;
+using SmbFileAuditMonitor.WebApp.Auth;
 
 namespace SmbFileAuditMonitor.WebApp.Hosting;
 
@@ -34,10 +35,16 @@ public static class TelemetryExtensions
         return services;
     }
 
-    /// <summary>Prometheus-Scraping ohne Anmeldung (wie Health; enthält nur Zähler ohne Identitäten).</summary>
+    /// <summary>
+    /// Prometheus-Scraping: standardmäßig nur für Auditor/Admin (Bearer-Token); anonym nur mit
+    /// <c>Telemetry:AllowAnonymousMetrics=true</c> (z. B. wenn der Port nur im Verwaltungsnetz erreichbar ist).
+    /// </summary>
     public static IEndpointRouteBuilder MapWebAppTelemetry(this IEndpointRouteBuilder app)
     {
-        app.MapPrometheusScrapingEndpoint("/metrics").AllowAnonymous().DisableRateLimiting();
+        ArgumentNullException.ThrowIfNull(app);
+        var anonymous = app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue("Telemetry:AllowAnonymousMetrics", false);
+        var endpoint = app.MapPrometheusScrapingEndpoint("/metrics").DisableRateLimiting();
+        _ = anonymous ? endpoint.AllowAnonymous() : endpoint.RequireAuthorization(AuthPolicies.Auditor);
         return app;
     }
 }

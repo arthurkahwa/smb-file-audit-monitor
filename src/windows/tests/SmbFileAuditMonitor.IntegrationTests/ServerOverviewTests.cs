@@ -125,8 +125,8 @@ public class ServerOverviewTests(SqlServerFixture db)
         await using var ctx = Ctx();
         var admin = new EfServerAdmin(ctx);
 
-        Assert.True(await admin.UpdateShareAsync(sh, new UpdateShareDto(null, false, null), @"LAB\anna", CancellationToken.None));
-        Assert.True(await admin.UpdateServerAsync(sv, new UpdateServerDto("Neu", null), @"LAB\anna", CancellationToken.None));
+        Assert.True(await admin.UpdateShareAsync(sh, new UpdateShareDto(null, false, null), @"LAB\anna", "10.0.0.5", CancellationToken.None));
+        Assert.True(await admin.UpdateServerAsync(sv, new UpdateServerDto("Neu", null), @"LAB\anna", "10.0.0.5", CancellationToken.None));
 
         await using var read = Ctx();
         var share = (await Query(read).GetShareAsync(sh, CancellationToken.None))!;
@@ -144,8 +144,8 @@ public class ServerOverviewTests(SqlServerFixture db)
         var admin = new EfServerAdmin(ctx);
         var before = await db.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.AppAuditLog");
 
-        Assert.False(await admin.UpdateShareAsync(int.MaxValue, new UpdateShareDto(null, false, null), "x", CancellationToken.None));
-        Assert.False(await admin.UpdateServerAsync(int.MaxValue, new UpdateServerDto(null, false), "x", CancellationToken.None));
+        Assert.False(await admin.UpdateShareAsync(int.MaxValue, new UpdateShareDto(null, false, null), "x", null, CancellationToken.None));
+        Assert.False(await admin.UpdateServerAsync(int.MaxValue, new UpdateServerDto(null, false), "x", null, CancellationToken.None));
 
         Assert.Equal(before, await db.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.AppAuditLog"));
     }

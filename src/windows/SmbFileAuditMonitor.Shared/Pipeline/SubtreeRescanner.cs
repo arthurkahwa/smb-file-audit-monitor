@@ -179,12 +179,14 @@ public sealed class SubtreeRescanner
                     if (known.ObservedOn >= scanStart)
                         continue;
                     if (entry.LastWriteUtc > known.ObservedOn)
-                        result.Add(new LogicalFsEvent(key, entry.Path, FileAction.Update, entry.LastWriteUtc, null, true));
+                        result.Add(new LogicalFsEvent(key, entry.Path, FileAction.Update, entry.LastWriteUtc, null, true,
+                            IsDirectory: entry.IsDirectory));
                     _known[key] = new Known(entry.Path, entry.LastWriteUtc);
                 }
                 else if ((baselined && !IsUnderAny(key, _uncertain)) || entry.LastWriteUtc >= cutoff)
                 {
-                    result.Add(new LogicalFsEvent(key, entry.Path, FileAction.Create, entry.LastWriteUtc, null, true));
+                    result.Add(new LogicalFsEvent(key, entry.Path, FileAction.Create, entry.LastWriteUtc, null, true,
+                            IsDirectory: entry.IsDirectory));
                     Track(key, entry.Path, entry.LastWriteUtc);
                 }
                 else

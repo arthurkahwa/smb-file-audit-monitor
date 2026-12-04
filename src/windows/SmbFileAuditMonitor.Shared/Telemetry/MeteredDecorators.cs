@@ -54,9 +54,13 @@ public sealed class MeteredDeadLetterSink(IDeadLetterSink inner, AuditMetrics me
 public sealed class MeteredCorrelator(ICorrelator inner, AuditMetrics metrics) : ICorrelator
 {
     private long _reportedDropped;
+    private long _reportedReads;
 
     /// <inheritdoc />
     public long DroppedDirectoryTimestampUpdates => inner.DroppedDirectoryTimestampUpdates;
+
+    /// <inheritdoc />
+    public long DroppedUnpairedReads => inner.DroppedUnpairedReads;
 
     /// <inheritdoc />
     public int PendingCount => inner.PendingCount;
@@ -82,6 +86,10 @@ public sealed class MeteredCorrelator(ICorrelator inner, AuditMetrics metrics) :
         var delta = dropped - Interlocked.Exchange(ref _reportedDropped, dropped);
         if (delta > 0)
             metrics.DirectoryTimestampDropped(delta);
+        var reads = inner.DroppedUnpairedReads;
+        var readDelta = reads - Interlocked.Exchange(ref _reportedReads, reads);
+        if (readDelta > 0)
+            metrics.UnpairedReadsDropped(readDelta);
         if (events.Count == 0)
             return events;
         using var span = AuditTelemetry.Source.StartActivity("correlation.drain");

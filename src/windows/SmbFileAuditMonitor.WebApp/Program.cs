@@ -7,6 +7,7 @@ using SmbFileAuditMonitor.WebApp.Ledger;
 using SmbFileAuditMonitor.WebApp.Ml;
 using SmbFileAuditMonitor.WebApp.Operations;
 using SmbFileAuditMonitor.WebApp.Privacy;
+using SmbFileAuditMonitor.WebApp.Security;
 using SmbFileAuditMonitor.WebApp.Servers;
 using SmbFileAuditMonitor.WebApp.Settings;
 
@@ -34,6 +35,9 @@ builder.Services.AddServerOverview(builder.Configuration);
 builder.Services.AddOperations(builder.Configuration);
 builder.Services.AddWebAppTelemetry(builder.Configuration);
 builder.Services.AddMlDashboard(builder.Configuration);
+builder.Services.AddDerivedHostFiltering(builder.Configuration);
+// Zuletzt: umhüllt alle bis hierher registrierten Log-Provider mit der Identitäts-Schwärzung
+builder.Services.AddIdentityRedactingLogging();
 
 var app = builder.Build();
 
@@ -45,13 +49,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.Use(async (ctx, next) =>
-{
-    ctx.Response.Headers.XContentTypeOptions = "nosniff";
-    ctx.Response.Headers.XFrameOptions = "DENY";
-    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-    await next().ConfigureAwait(false);
-});
+app.UseSecurityHeaders();
+app.UseApiCsrfGuard(app.Configuration);
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseStatusCodePages();

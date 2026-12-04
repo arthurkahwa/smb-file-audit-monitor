@@ -60,6 +60,27 @@ public interface IReconciledEventSink
 {
     /// <summary>Übergibt ein rekonstruiertes Ereignis (<see cref="AttributionState.Reconciled"/>).</summary>
     ValueTask WriteAsync(CorrelatedEvent e, CancellationToken ct);
+
+    /// <summary>
+    /// Übergibt eine Baumänderung ohne Zuordnung an die Live-Korrelation (#64): Security-Einträge kurz vor dem
+    /// Dienststart werden verzögert ins Log geschrieben und vom Live-Abonnement geliefert; dort paaren sie sich mit
+    /// der Änderung, statt neben einer Reconciled-Zeile ohne Benutzer als zweite Zeile zu erscheinen.
+    /// </summary>
+    ValueTask DeferAsync(LogicalFsEvent e, CancellationToken ct);
+}
+
+/// <summary>
+/// Beginn des Live-Abonnements (#64): <paramref name="RecordId"/> ist das Logende unmittelbar nach dem Aktivieren,
+/// <paramref name="StartedOn"/> der Zeitpunkt. Das Abonnement liefert jeden Eintrag mit größerer RecordId, auch wenn
+/// dessen Ereigniszeit davor liegt (Audit-Einträge werden verzögert geschrieben).
+/// </summary>
+public sealed record LiveBoundary(long RecordId, DateTime StartedOn);
+
+/// <summary>Liefert den <see cref="LiveBoundary"/> der laufenden Sitzung; <c>null</c>, solange unbekannt.</summary>
+public interface ILiveBoundarySource
+{
+    /// <summary>Beginn des Live-Abonnements oder <c>null</c>.</summary>
+    LiveBoundary? Current { get; }
 }
 
 /// <summary>Protokolliert jeden Lauf in <c>dbo.ReconciliationScanRecords</c> (über eine Prozedur mit Minimalrechten).</summary>

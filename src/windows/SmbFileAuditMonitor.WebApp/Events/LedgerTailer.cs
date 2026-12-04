@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using SmbFileAuditMonitor.Shared.Telemetry;
 
 namespace SmbFileAuditMonitor.WebApp.Events;
 
@@ -60,7 +61,13 @@ public sealed class LedgerTailer
             return 0;
         }
 
-        await publish(rows, cancellationToken).ConfigureAwait(false);
+        // Spec 8.3: Abschnitt „Benachrichtigung → SignalR“; nur die Anzahl als Tag, keine Pfade oder Identitäten
+        using (var span = AuditTelemetry.Source.StartActivity("eventfeed.publish"))
+        {
+            span?.SetTag("event.count", rows.Count);
+            await publish(rows, cancellationToken).ConfigureAwait(false);
+        }
+
         Watermark = rows[^1].Id;
         return rows.Count;
     }

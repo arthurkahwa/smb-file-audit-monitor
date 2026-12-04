@@ -29,6 +29,7 @@ Automatischer Digest-Upload existiert nur für Azure. Hier erzeugt die Web-App d
 - Routinebetrieb nutzt nie `sysadmin` oder `sa`. Die `sa`-Zugangsdaten aus `src/.env` sind eine Lab-Ausnahme für die Einrichtung.
 - Anwendungsrollen: `FileAuditAdmins` (Verwalten, Prüfung auslösen, Dead-Letter bearbeiten, Server/Freigaben ändern, DSAR-Export, Einstellungen ändern), `SecurityAuditors` (lesen).
 - Authentifizierung: Negotiate im Browser, JWT über LDAPS für iPad/Mac (`/api/auth/login`, Anmeldungen gedrosselt: 5 Fehlversuche je 15 Minuten, Rate-Limit 10 je Minute). Antworten setzen `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; Hub-Verbindungen prüfen den Ursprung.
+- JWT-Sperrliste: `POST /api/auth/logout` sperrt das eigene Token, `POST /api/admin/auth/revoke/{userName}` (nur `FileAuditAdmins`) alle bisher ausgestellten Token eines Benutzers. Die Sperren liegen in `dbo.JwtRevocations` und überstehen einen Neustart der Web-App; sie werden beim Start geladen. Ist die Tabelle nicht lesbar, werden Bearer-Token abgelehnt (fail closed). Gespeichert wird nur der Anmeldename eines Plattformbenutzers (wie im `AppAuditLog`), höchstens 24 Stunden; Token-Sperren verfallen mit dem Token.
 - Geheimnisse: DPAPI-Secret-Store unter Windows, `dotnet user-secrets` auf dem Mac, nie `appsettings*.json`.
 
 ## 6. TDE und Sicherungen

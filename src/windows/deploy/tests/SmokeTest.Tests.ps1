@@ -77,10 +77,11 @@ Describe 'Invoke-SmokeTest' {
         $r.ExpectedActions | Should -Be @('Create', 'Create', 'Update', 'Rename', 'Create', 'Move', 'Delete')
     }
 
-    It 'gibt die erwarteten Einträge mit Move und Inferred/NoSubject für Ordner aus' {
+    It 'gibt die erwarteten Einträge mit Move und Matched auch für Ordner aus (#57)' {
         $null = Invoke-SmokeTest -SharePath '\\srv\freigabe' -RunId '20261022-151644' -PauseSeconds 1
         Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'Move .*rauchtest-verschoben.*alter Pfad' }
-        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { "$Object" -match 'Create .*\(Inferred oder NoSubject\)' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { "$Object" -match 'Inferred|NoSubject' }
+        Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'Alle Einträge Matched' }
         Should -Invoke Write-Host -ParameterFilter { "$Object" -match '#57' }
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { "$Object" -match 'Delete und Create' }
     }

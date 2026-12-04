@@ -111,9 +111,14 @@ public sealed class WatcherServiceSettings
         ScrubInterval = TimeSpan.FromMinutes(EventLogScrubSettings.ScrubIntervalMinutes),
     };
 
-    /// <summary>Korrelationsfenster.</summary>
+    /// <summary>
+    /// Korrelationsfenster. Die Nachlaufzeit reicht mindestens über Coalescing- und Korrelationsfenster: Der Coalescer
+    /// hält FSW-Ereignisse bis zu einem Fenster zurück; verfiele das passende Security-Ereignis vorher, entstünde neben
+    /// der FSW-Zeile eine zusätzliche NoFsEvent-Zeile (#64). Jeder Katalogwert bleibt damit für sich gültig.
+    /// </summary>
     public CorrelatorOptions ToCorrelatorOptions() =>
-        new(CollectionEngine.CorrelationWindowMs, CollectionEngine.CorrelationGraceMs);
+        new(CollectionEngine.CorrelationWindowMs, Math.Max(CollectionEngine.CorrelationGraceMs,
+            CollectionEngine.CoalesceWindowMs + CollectionEngine.CorrelationWindowMs));
 
     /// <summary>Coalescing.</summary>
     public CoalescerOptions ToCoalescerOptions() => new() { CoalesceWindowMs = CollectionEngine.CoalesceWindowMs };

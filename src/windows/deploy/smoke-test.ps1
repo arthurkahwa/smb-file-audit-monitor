@@ -12,8 +12,8 @@
     im Ledger steht nur die SubjectId.
 
     Erwartete Einträge im Ledger, nach Ereigniszeit: Create Laufordner, Create, Update, Rename, Create ordner, Move
-    mit altem Pfad, Delete. Alle Dateioperationen sind Matched; Ordner-Anlagen Inferred oder NoSubject, weil das
-    Security-Log für das Anlegen eines Ordners bei der vorgesehenen SACL kein Ereignis schreibt (#57).
+    mit altem Pfad, Delete. Alle Einträge sind Matched, auch die Ordner-Anlagen: Die SACL der Freigabe überwacht
+    ListDirectory auf Ordnern (set-share-sacl.ps1, #57).
 
 .PARAMETER SharePath
     UNC-Pfad der überwachten Freigabe, z. B. \\DATEISERVER\freigabe.
@@ -100,14 +100,14 @@ function Invoke-SmokeTest {
     $expected = @('Create', 'Create', 'Update', 'Rename', 'Create', 'Move', 'Delete')
     Write-Host ''
     Write-Host ("Erwartet im Ledger (Pfad enthält _smoke\{0}), nach Ereigniszeit:" -f $RunId)
-    Write-Host '  1. Create Laufordner (Inferred oder NoSubject)'
+    Write-Host '  1. Create Laufordner'
     Write-Host '  2. Create rauchtest.txt'
     Write-Host '  3. Update rauchtest.txt'
     Write-Host '  4. Rename rauchtest-umbenannt.txt (alter Pfad rauchtest.txt)'
-    Write-Host '  5. Create ordner (Inferred oder NoSubject)'
+    Write-Host '  5. Create ordner'
     Write-Host '  6. Move ordner\rauchtest-verschoben.txt (alter Pfad rauchtest-umbenannt.txt)'
     Write-Host '  7. Delete ordner\rauchtest-verschoben.txt'
-    Write-Host '  Dateioperationen Matched; Ordner-Anlagen ohne eigenes Security-Ereignis (#57).'
+    Write-Host '  Alle Einträge Matched (Ordner-Anlagen über ListDirectory am neuen Ordner, #57).'
     Write-Host 'Benutzer: im Ledger nur als SubjectId (keine Klaridentität).'
     Write-Host ("Prüfen: .\verify-smoke-test.ps1 -RunId {0} ..." -f $RunId)
 

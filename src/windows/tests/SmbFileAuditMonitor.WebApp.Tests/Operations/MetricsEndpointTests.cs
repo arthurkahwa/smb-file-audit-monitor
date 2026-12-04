@@ -34,7 +34,8 @@ public sealed class MetricsEndpointTests
             .Build();
         await hub.StartAsync();
 
-        var text = await GetMetricsAsync(anon, "smbaudit_signalr_connections");
+        using var auditor = await EventsTestApp.ClientAsync(app, "olaf");
+        var text = await GetMetricsAsync(auditor, "smbaudit_signalr_connections");
 
         Assert.Contains("smbaudit_deadletter_events", text, StringComparison.Ordinal);
         Assert.Contains("outcome=\"replayed\"", text, StringComparison.Ordinal);
@@ -42,6 +43,18 @@ public sealed class MetricsEndpointTests
         Assert.Contains("smbaudit_signalr_connections", text, StringComparison.Ordinal);
         Assert.Contains("http_server_request_duration", text, StringComparison.Ordinal);
         Assert.DoesNotContain("anna", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Spec 8.2 „dead-letter count“: Bestand offener Dead-Letter aus der Datenbank als Füllstand
+    [Fact]
+    public async Task DeadLetterBestand_wirdAlsFuellstandExportiert()
+    {
+        await using var app = OperationsTestApp.Create(new FakeOperations()); // 2 offene Einträge
+        using var auditor = await EventsTestApp.ClientAsync(app, "olaf");
+
+        var text = await GetMetricsAsync(auditor, "smbaudit_deadletter_pending");
+
+        Assert.Contains(text.Split('\n'), l => l.StartsWith("smbaudit_deadletter_pending", StringComparison.Ordinal) && l.TrimEnd().EndsWith(" 2", StringComparison.Ordinal));
     }
 
     // Der Exporter puffert kurz; bis zu einigen Sekunden auf den erwarteten Eintrag warten

@@ -28,6 +28,7 @@ public class FileAuditReadDbContextTests
         { typeof(AuditConfigCheckRecord), "AuditConfigCheckRecords" },
         { typeof(AppAuditLogEntry), "AppAuditLog" },
         { typeof(AppSetting), "AppSettings" },
+        { typeof(JwtRevocationRecord), "JwtRevocations" },
         { typeof(DataSubjectRequest), "DataSubjectRequests" },
         { typeof(RetentionPolicy), "RetentionPolicies" },
         { typeof(EventLogScrubRecord), "EventLogScrubRecords" },

@@ -6,6 +6,21 @@ namespace SmbFileAuditMonitor.Shared.CollectionEngine;
 public sealed record CorrelatorOptions(int CorrelationWindowMs = 2000, int CorrelationGraceMs = 8000);
 
 /// <summary>
+/// Umgang mit ungepaarten Lese-Ereignissen (#57). Die Freigaben-SACL überwacht ListDirectory auf Ordnern, damit
+/// <c>mkdir</c> einen Benutzernachweis hat; jedes Durchsuchen erzeugt dadurch ebenfalls Lese-Ereignisse. Ungepaart
+/// werden Lese-Ereignisse auf Ordnern deshalb immer verworfen, auf Dateien nur, wenn die Freigabe keine
+/// Lese-Überwachung (<c>EnableReadAuditing</c>) hat.
+/// </summary>
+/// <remarks>
+/// Die Ordner-Eigenschaft wird beim Eingang des Ereignisses bestimmt, nicht beim Verwerfen, und ein Lesen bleibt
+/// erhalten, wenn der Pfad im Zeitraum angelegt, gelöscht oder umbenannt wurde (sonst ließe sich ein Dateilesen durch
+/// Austausch gegen einen gleichnamigen Ordner unterdrücken). Im Zweifel bleibt das Lesen erhalten.
+/// </remarks>
+/// <param name="ReadAuditingEnabled">Ob die Freigabe des kanonischen Pfads Lesezugriffe erfasst; im Zweifel <c>true</c>.</param>
+/// <param name="IsDirectory">Ob der Objektpfad des Security-Ereignisses ein Ordner ist; im Zweifel <c>false</c>.</param>
+public sealed record UnpairedReadPolicy(Func<string, bool> ReadAuditingEnabled, Func<string, bool> IsDirectory);
+
+/// <summary>
 /// Verknüpft FileSystemWatcher-Events (Pfad, kein Benutzer) mit Security-Log-Events (Benutzer, verzögert).
 /// </summary>
 public interface ICorrelator
@@ -46,6 +61,12 @@ public interface ICorrelator
     /// nur bei bestätigter Abdeckung durch das Security-Log. Standardmäßig 0.
     /// </summary>
     long DroppedDirectoryTimestampUpdates => 0;
+
+    /// <summary>
+    /// Bisher verworfene ungepaarte Lese-Ereignisse (#57: Auflisten von Ordnern, Lesen ohne Lese-Überwachung), monoton
+    /// steigend. Standardmäßig 0.
+    /// </summary>
+    long DroppedUnpairedReads => 0;
 }
 
 /// <summary>
@@ -58,7 +79,8 @@ public sealed class Correlator(
     IPathNormalizer normalizer,
     IActionDecoder decoder,
     CorrelatorOptions options,
-    TimeProvider clock) : ICorrelator
+    TimeProvider clock,
+    UnpairedReadPolicy? reads = null) : ICorrelator
 {
     private const int PermissionChangeEventId = 4670;
     private const int DeleteEventId = 4660;
@@ -76,14 +98,19 @@ public sealed class Correlator(
     private const AccessMaskFlags ObjectWrite = MetadataWrite | AccessMaskFlags.Delete | AccessMaskFlags.WriteDac
                                                 | AccessMaskFlags.WriteOwner;
 
+    // ListDirectory 0x1 | ReadEa 0x8 | Traverse 0x20 | ReadAttributes 0x80 | SYNCHRONIZE 0x100000 (#57)
+    private const uint DirectoryOpenMask = 0x1 | 0x8 | 0x20 | 0x80 | 0x100000;
+
     // Zuordnung nur über den Elternordner ist ein mittelbarer Nachweis und wird geringer gewichtet
     private const double ParentEvidenceFactor = 0.8;
 
     private readonly Lock _lock = new();
     private long _droppedDirectoryUpdates;
+    private long _droppedReads;
     private readonly List<PendingFs> _fs = [];
     private readonly List<PendingSec> _sec = [];
     private readonly List<(DateTime From, DateTime To)> _gaps = [];
+    private readonly Dictionary<string, DateTime> _replaced = new(StringComparer.Ordinal);
     private readonly TimeSpan _window = TimeSpan.FromMilliseconds(options.CorrelationWindowMs);
     private readonly TimeSpan _grace = TimeSpan.FromMilliseconds(options.CorrelationGraceMs);
 
@@ -93,8 +120,15 @@ public sealed class Correlator(
         ArgumentNullException.ThrowIfNull(e);
         var keys = e.OldPath is null ? [e.CanonicalPath] : new[] { e.CanonicalPath, normalizer.Canonical(e.OldPath) };
         var parent = CreatesName(e.Action) ? ParentOf(e.CanonicalPath) : null;
+        var now = Now();
         lock (_lock)
-            _fs.Add(new PendingFs(e, keys, parent, Now()));
+        {
+            _fs.Add(new PendingFs(e, keys, parent, now));
+            // Pfade, deren Objekt angelegt, gelöscht oder ersetzt wurde: Ordner-Eigenschaft dort unsicher (#57)
+            if (e.Action != FileAction.Update && reads is not null)
+                foreach (var k in keys)
+                    _replaced[k] = now;
+        }
     }
 
     /// <inheritdoc />
@@ -104,7 +138,10 @@ public sealed class Correlator(
         var action = e.EventId == PermissionChangeEventId
             ? FileAction.PermissionChange
             : decoder.Map(e.AccessMask, existedBefore: true, isDeleteEvent: e.EventId == DeleteEventId);
-        var pending = new PendingSec(e, normalizer.Canonical(e.ObjectName), action, Now());
+        var key = normalizer.Canonical(e.ObjectName);
+        // Ordner-Eigenschaft beim Eingang festhalten (#57, nicht erst beim Verwerfen: TOCTOU)
+        var directory = action == FileAction.Read && reads is { } policy && policy.IsDirectory(e.ObjectName);
+        var pending = new PendingSec(e, key, action, Now(), directory);
         lock (_lock)
             _sec.Add(pending);
     }
@@ -130,6 +167,9 @@ public sealed class Correlator(
     public long DroppedDirectoryTimestampUpdates => Interlocked.Read(ref _droppedDirectoryUpdates);
 
     /// <inheritdoc />
+    public long DroppedUnpairedReads => Interlocked.Read(ref _droppedReads);
+
+    /// <inheritdoc />
     public int PendingCount
     {
         get
@@ -151,6 +191,8 @@ public sealed class Correlator(
         {
             var expiry = now - _grace;
             _gaps.RemoveAll(g => g.To < expiry);
+            foreach (var k in _replaced.Where(r => r.Value < expiry - _grace).Select(r => r.Key).ToList())
+                _replaced.Remove(k);
 
             foreach (var fs in _fs.OrderBy(f => f.Event.Timestamp).ToList())
             {
@@ -186,13 +228,37 @@ public sealed class Correlator(
 
             foreach (var sec in _sec.Where(s => force || now - s.Arrival >= _grace).ToList())
             {
-                result.Add(WithoutFsEvent(sec));
                 _sec.Remove(sec);
+                if (IsDroppedRead(sec))
+                    Interlocked.Increment(ref _droppedReads);
+                else
+                    result.Add(WithoutFsEvent(sec));
             }
         }
 
         return result.OrderBy(e => e.Timestamp).ToList();
     }
+
+    /// <summary>
+    /// Ungepaartes Lesen ohne Ledger-Zeile (#57): ohne Lese-Überwachung der Freigabe immer, sonst auf Ordnern (Auflisten).
+    /// Ohne <see cref="UnpairedReadPolicy"/> bleibt jedes Lesen erhalten.
+    /// </summary>
+    private bool IsDroppedRead(PendingSec sec) =>
+        sec.Action == FileAction.Read
+        && reads is { } policy
+        && (!policy.ReadAuditingEnabled(sec.Key)
+            || (sec.DirectoryOnArrival && IsDirectoryOpenOnly(sec.Event.AccessMask) && !ReplacedNear(sec)));
+
+    /// <summary>
+    /// Reine Ordner-Öffnung zum Auflisten (gemessen bei mkdir: <c>0x100081</c>): nur ListDirectory, Traverse, ReadEa,
+    /// ReadAttributes und SYNCHRONIZE. Mehr Rechte (z. B. READ_CONTROL wie beim Dateilesen) gelten nicht als Auflisten.
+    /// Ohne Lese-Überwachung der Freigabe entscheidet die Maske nicht: Die SACL überwacht Lesen dort nur an Ordnern.
+    /// </summary>
+    private static bool IsDirectoryOpenOnly(uint mask) => (mask & ~DirectoryOpenMask) == 0;
+
+    /// <summary>Der Pfad wurde zwischen (Eingang − Nachlaufzeit) und jetzt angelegt, gelöscht oder umbenannt.</summary>
+    private bool ReplacedNear(PendingSec sec) =>
+        _replaced.TryGetValue(sec.Key, out var on) && on >= sec.Arrival - _grace;
 
     private bool InWindow(PendingFs fs, PendingSec s) => (s.Event.Timestamp - fs.Event.Timestamp).Duration() <= _window;
 
@@ -321,6 +387,10 @@ public sealed class Correlator(
         // Am Ordner selbst belegt AddFile/AddSubdirectory das Anlegen eines Kindes, nicht den Ordner
         if (fs.IsDirectory && (mask & ChildCreation) != 0 && (mask & ~ChildCreation & ObjectWrite) == 0)
             return false;
+        // mkdir öffnet den neuen Ordner nur mit ListDirectory; das Lesen am Ordner selbst belegt dessen Anlage (#57).
+        // Nur live: Nachgetragene Anlagen tragen die Änderungszeit des Ordners, ein Lesen in deren Nähe belegt nichts
+        if (fs.IsDirectory && fs.Action == FileAction.Create && sec.Action == FileAction.Read)
+            return !fs.Recovered;
         return IsCompatible(fs.Action, sec.Action);
     }
 
@@ -340,5 +410,7 @@ public sealed class Correlator(
     /// <param name="Parent">Kanonischer Elternordner bei Create/Move/Rename, sonst <c>null</c>.</param>
     private sealed record PendingFs(LogicalFsEvent Event, string[] Keys, string? Parent, DateTime Arrival);
 
-    private sealed record PendingSec(SecurityAuditEvent Event, string Key, FileAction Action, DateTime Arrival);
+    /// <param name="DirectoryOnArrival">Lesen an einem Pfad, der beim Eingang ein Ordner war (#57).</param>
+    private sealed record PendingSec(SecurityAuditEvent Event, string Key, FileAction Action, DateTime Arrival,
+        bool DirectoryOnArrival = false);
 }

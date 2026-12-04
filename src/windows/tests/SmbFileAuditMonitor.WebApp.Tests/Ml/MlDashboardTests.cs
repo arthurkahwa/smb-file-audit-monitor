@@ -417,6 +417,18 @@ public sealed class MlDashboardTests
         }
 
         /// <inheritdoc />
+        public Task<IReadOnlyList<AnomalyPoint>> GetAnomalyTimelineAsync(int hours, CancellationToken cancellationToken)
+        {
+            var from = DateTime.UtcNow.AddHours(-hours);
+            IReadOnlyList<AnomalyPoint> points = [.. _events
+                .Where(e => e.Timestamp >= from && e.Score?.AnomalyScore != null)
+                .GroupBy(e => new DateTimeOffset(new DateTime(e.Timestamp.Year, e.Timestamp.Month, e.Timestamp.Day, e.Timestamp.Hour, 0, 0, DateTimeKind.Utc)))
+                .OrderBy(g => g.Key)
+                .Select(g => new AnomalyPoint(g.Key, g.Average(e => e.Score!.AnomalyScore!.Value), g.Max(e => e.Score!.AnomalyScore!.Value), g.LongCount()))];
+            return Task.FromResult(points);
+        }
+
+        /// <inheritdoc />
         public async Task<IReadOnlyList<RiskyFile>> GetTopRiskyAsync(int limit, CancellationToken cancellationToken)
         {
             var risky = _events

@@ -1,6 +1,6 @@
 # Bereitstellungsleitfaden
 
-Stand: nur die Schritte 1, 2 und 5 sind gegen `lab.local` erprobt (Watcher auf `util01`, Datenbank als Container auf `util02`). Die IIS-Bereitstellung der Web-App (Schritt 6) ist in `src/windows/deploy/` noch nicht umgesetzt; die Installer unter `spec/FolderWatcher_SMB_File_Audit_Monitor/deploy/` sind Spec-Entwürfe und nie gegen einen echten Windows-Host gelaufen. Für `ap-architekten.local` liegt keine verifizierte Bereitstellung vor.
+Stand 2026-12-03: Die Installation läuft unbeaufsichtigt über `src/windows/deploy/install-all.ps1` mit einem Bereitstellungsmanifest als einziger Eingabe (Anleitung und Voraussetzungen: `src/windows/deploy/README.md`). In `lab.local` ist sie unter Produktionsbedingungen erprobt (frische Installation, zweiter Lauf ohne Änderung, Deinstallation und Neuinstallation, Rauchtest und Neustarttest). Für Produktion wird dasselbe Kit mit `deployment.prod.psd1` verwendet; nur die Manifestwerte unterscheiden sich. Die Abschnitte unten beschreiben, was der Installer tut und was im Betrieb zu prüfen ist.
 
 ## 1. NTFS-Überwachung (je Dateiserver)
 
@@ -8,19 +8,18 @@ Der Watcher korreliert `FileSystemWatcher`-Ereignisse mit den Security-Log-Ereig
 
 - Der Watcher prüft die SACL periodisch (`CollectionEngine:SaclCheckIntervalMinutes`, Standard 60) und protokolliert das Ergebnis in `AuditConfigCheckRecords`. `CollectionEngine:AutoRepairSacl` ist standardmäßig `false`.
 - Auf Domänencontrollern setzt die „Default Domain Controllers Policy“ die Benutzerrechte; siehe Schritt 5.
-- Ordner-Anlagen erzeugen wegen der Lese-Öffnung kein Security-Log-Ereignis und erscheinen als `Inferred` oder `NoSubject` (Issue #57).
+- Ordner-Anlagen werden über ListDirectory am neuen Ordner zugeordnet (`Matched`); dafür muss die Freigaben-SACL den Eintrag „Jeder, Erfolg, ListDirectory, nur Ordner (CI)“ enthalten (`src/windows/deploy/set-share-sacl.ps1`, Issue #57). Ungepaarte Lese-Ereignisse auf Ordnern verwirft der Watcher.
 
 ## 2. Datenbank
 
-Voraussetzung: SQL Server 2022. `src/windows/sql/init-database.sql` ist die Quelle der Wahrheit für das Schema (nicht EF-Migrationen) und läuft auf Linux (Dev) und Windows (Prod); die Plattform wird aus `sys.dm_os_host_info` gelesen.
+Voraussetzung: SQL Server 2022 mit AD-Anmeldung; das ausführende Administratorkonto ist sysadmin über seine Windows-Anmeldung. `src/windows/sql/init-database.sql` ist die Quelle der Wahrheit für das Schema und läuft auf Linux (Lab) und Windows (Produktion).
 
-1. `init-database.sql` mit `sqlcmd -I` ausführen (`QUOTED_IDENTIFIER ON` ist für Ledger-Tabellen Pflicht).
-2. Migrationen für bestehende Datenbanken in Reihenfolge anwenden: `src/windows/sql/migrations/001` bis `011`. Die Skripte sind idempotent. (Die Lab-Anleitung unter `deploy/README.md` nennt `002`–`010`; `011-partition-extension.sql` existiert zusätzlich.)
+1. Der Installer führt auf dem Web-Host `init-database.sql` und alle Migrationen `src/windows/sql/migrations/001` bis `012` in Namensreihenfolge aus (jedes Skript idempotent, eine Verbindung je Skript wie bei `sqlcmd -I`).
+2. Er legt die Windows-Logins der gMSAs an: Web-App-gMSA in `role_webapp`, je Dateiserver das Watcher-gMSA in `role_watcher`. SQL-Logins und Passwörter gibt es nicht.
 3. Prüfen: `FileAuditEvents` ist Ledger-Tabelle (`SELECT name, ledger_type_desc FROM sys.tables WHERE name = 'FileAuditEvents'` zeigt `APPEND_ONLY_LEDGER_TABLE`).
-4. Rollen: `role_watcher` darf nur über Prozeduren (`usp_Watcher_*`) schreiben und hat auf `FileAuditEvents` SELECT, INSERT, UPDATE und DELETE per DENY gesperrt. `role_webapp` liest und darf UPDATE/DELETE auf `FileAuditEvents` nicht. Verwendet wird nie `sa`.
-5. Lab-Logins: `src/windows/sql/create-dev-logins.sql` legt `sfam_dev` und `sfam_webapp` an (beide in `role_webapp`); die Passwörter kommen als sqlcmd-Variablen `DEV_PW` und `WEBAPP_PW`. Der Watcher-Login entsteht mit `src/windows/deploy/sql/lab-prepare-watcher.sql` (siehe `src/windows/deploy/README.md`, Schritt 3).
-6. TDE: in `init-database.sql` als auskommentierter Schritt 1 vorbereitet (Master-Key, Zertifikat, Datenbankverschlüsselungsschlüssel). Aktivieren nur bewusst, und das Zertifikat sichern.
-7. SQL Server Audit: Das Skript legt `FileAuditDb_Audit` (Datei-Ziel, `/var/opt/mssql/audit/` auf Linux, `C:\SQLAudit\` auf Windows) und `FileAuditDb_AuditSpec` an. Prüfen: `SELECT name, status_desc FROM sys.dm_server_audit_status` und `sys.database_audit_specifications`. Der Audit-Pfad darf nicht die Digest-Ablage sein (Audit-Einträge nennen Betroffene).
+4. Rollen: `role_watcher` schreibt nur über Prozeduren (`usp_Watcher_*`); `role_webapp` liest und darf UPDATE/DELETE auf `FileAuditEvents` nicht. Verwendet wird nie `sa`.
+5. TDE: in `init-database.sql` als auskommentierter Schritt 1 vorbereitet. Aktivieren nur bewusst, und das Zertifikat sichern.
+6. SQL Server Audit: Das Skript legt `FileAuditDb_Audit` und `FileAuditDb_AuditSpec` an. Prüfen: `SELECT name, status_desc FROM sys.dm_server_audit_status`. Der Audit-Pfad darf nicht die Digest-Ablage sein.
 
 ## 3. Digest-Ablage (WORM-Ziel)
 
@@ -36,26 +35,18 @@ Siehe Schritt 2 Nr. 7. Zusätzlich im Betrieb: Dateien im Audit-Verzeichnis wach
 
 ## 5. Watcher auf jedem Dateiserver
 
-Detailanleitung mit Befehlen: `src/windows/deploy/README.md` (Lab-Testkit) und `src/windows/SmbFileAuditMonitor.WatcherService/INSTALLATION.md` (Parameter des Installers).
+`install-all.ps1` auf dem Dateiserver: Überwachungsrichtlinie (Dateisystem, Handleänderung, optional Dateifreigabe; über GUIDs, sprachunabhängig), Security-Log mindestens 1 GB, SACL der Freigaben aus `FileServers[].Shares`, Server-Zeile und Freigaben in der Datenbank (gebunden an das eigene Watcher-gMSA), danach `install-service.ps1` mit dem gMSA und Integrated Security.
 
-1. Einmal veröffentlichen (self-contained, damit keine Runtime nötig ist):
-   `dotnet publish src/windows/SmbFileAuditMonitor.WatcherService -c Release -r win-x64 --self-contained true -o out/testkit/watcher`
-2. Installer und Manifest auf den Server kopieren; als Administrator in Windows PowerShell 5.1 `lab.manifest.psd1` aus `lab.manifest.example.psd1` erstellen und `.\install-lab.ps1 -WhatIf -Verbose`, danach `.\install-lab.ps1 -Verbose` ausführen. Alternativ direkt `install-service.ps1` (Parameter: `-PublishPath`, `-Environment`, `-ServiceAccount`, `-SubjectKeyHmac`, `-EventKeyHmac`, `-StartService`, `-Uninstall`, `-PurgeData`, `-ReplaceSecrets`, `-WhatIf`).
-3. Dienstkonto: LocalSystem, gMSA oder Dienstbenutzer; virtuelle Konten, LocalService und NetworkService werden abgelehnt. Der Installer vergibt „Event Log Readers“ (nur dieses Konto), `SeSecurityPrivilege` („Manage auditing and security log“) und `SeServiceLogonRight` und legt das Datenverzeichnis `%ProgramData%\SmbFileAuditMonitor` mit restriktiver ACL an. Leserechte auf die überwachten Freigaben und die SQL-Rolle `role_watcher` bzw. der Login des Watchers müssen vorhanden sein.
-4. Geheimnisse (DPAPI): `Privacy.SubjectKeyHmac` und `Privacy.EventKeyHmac` müssen auf allen Watchern gleich sein (mindestens 32 Byte), `Privacy.PendingIdentityKey` ist je Server verschieden (32 Byte). Im Lab erzeugt `install-lab.ps1` mit `GenerateHmacKeys = $true` Schlüssel nur für diesen Server; bei mehreren Servern deshalb `$false` setzen und dieselben Schlüssel abfragen.
-5. Je Server `ServerIdentity:DisplayName` eindeutig setzen (Installer-Parameter `-DisplayName`, im Dienst die Umgebungsvariable `ServerIdentity__DisplayName`). Die `InstanceId` entsteht beim ersten Start (`instance.id` im Datenverzeichnis).
-6. Prüfen: `Get-Service SmbFileAuditMonitor`, Protokolle unter `C:\ProgramData\SmbFileAuditMonitor\Watcher\logs`, Zeile in `MonitoredServers` mit aktuellem `LastHeartbeatOn` und `DbPrincipal`, danach der Rauchtest (`smoke-test.ps1`, `verify-smoke-test.ps1`).
-7. Auf Domänencontrollern setzt der Installer Gruppenmitgliedschaften über ADSI und warnt, wenn die „Default Domain Controllers Policy“ die Benutzerrechte ohne das Dienstkonto festlegt; dann das Konto dort ergänzen und `gpupdate /force` ausführen.
-
-Deinstallation: `.\install-service.ps1 -Uninstall` (Daten bleiben) bzw. mit `-PurgeData`.
+- Dienstkonto: eigenes gMSA je Dateiserver (`FileServers[].WatcherGmsa`). Der Installer vergibt „Event Log Readers“, `SeSecurityPrivilege` und `SeServiceLogonRight`; auf Domänencontrollern ergänzt er Rechte, die die Default Domain Controllers Policy festlegt, dort.
+- Geheimnisse (DPAPI): `Privacy.SubjectKeyHmac` und `Privacy.EventKeyHmac` erzeugt der Installer beim ersten Watcher der Umgebung; weitere Dateiserver brauchen dieselben Schlüssel (Übernahme noch nicht automatisiert, #77). `Privacy.PendingIdentityKey` ist je Server verschieden.
+- Prüfen: Rauchprüfung des Installers (Dienst läuft, Heartbeat mit gebundenem Login), danach `smoke-test.ps1` als normaler Domänenbenutzer und `verify-smoke-test.ps1`.
 
 ## 6. Web-App (IIS)
 
-Entscheidung (DECISIONS.md): IIS mit ASP.NET Core Module, Windows-Authentifizierung (Negotiate) und JWT als Doppelschema, SQL-Rolle `role_webapp`. Ein Installationsskript dafür ist in `src/windows/deploy/` nicht vorhanden; die Spec-Entwürfe `install-webapp.ps1` und `install-all.ps1` sind ungetestet. Ohne diese Skripte sind folgende Punkte von Hand zu erledigen:
+`install-all.ps1` auf dem Web-Host: IIS-Rollen, HTTPS-Zertifikat (vorhanden oder von der Unternehmens-CA, nie selbstsigniert), Programmdateien (self-contained), `web.config` mit den Umgebungswerten (`ConnectionStrings__FileAudit` mit Integrated Security, `Auth__Ldap__*` aus dem AD, `WatcherSettings__WebAppNotifyUrl` = öffentliche Adresse, daraus leitet die Web-App die zulässigen Hosts ab, `LedgerSettings__DigestStorageTarget`, `Secrets__Directory`, `Telemetry__AllowAnonymousMetrics=false`), Secret-Store mit `JwtSigningKey` (DPAPI) unter `%ProgramData%\SmbFileAuditMonitor-WebApp\secrets`, App-Pool unter dem gMSA (immer laufend, Benutzerprofil geladen), Site mit SNI-Bindung `https://<HostName>`, Windows-Authentifizierung (Kerberos, SPN `HTTP/<HostName>` am gMSA, `useAppPoolCredentials`), Firewall-Regel und Write-once-Rechte des gMSA auf der Digest-Ablage, wenn sie auf demselben Host liegt.
 
-- Veröffentlichen: `dotnet publish src/windows/SmbFileAuditMonitor.WebApp -c Release`.
-- Konfiguration: `ConnectionStrings:FileAudit`, `Auth:Ldap:*`, `LedgerSettings:DigestStorageTarget`, Geheimnisse und `Secrets:Directory` (siehe `docs/configuration-guide.md`).
-- Lokal auf dem Mac: `ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/windows/SmbFileAuditMonitor.WebApp`; `appsettings.Development.json` schaltet `Auth:Negotiate:Enabled` aus, die Seiten sind dann offen (nur Workstation).
+- LDAP-Abfragen bindet die Web-App ohne Bind-Geheimnisse als App-Pool-gMSA (Negotiate über LDAPS).
+- Lokal auf dem Mac: `ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/windows/SmbFileAuditMonitor.WebApp`.
 
 ## 7. AD-Gruppen
 

@@ -31,10 +31,16 @@ internal static class LdapConnector
 
     public static LdapConnection ConnectAsService(AuthOptions.LdapOptions ldap, ISecretStore secrets)
     {
+        var bind = LdapServiceBind.Resolve(ldap, secrets);
         var connection = Connect(ldap);
         try
         {
-            connection.Credential = new NetworkCredential(Secret(secrets, ldap.BindUserSecret), Secret(secrets, ldap.BindPasswordSecret));
+            connection.AuthType = bind.AuthType;
+            if (bind.Credential is not null)
+            {
+                connection.Credential = bind.Credential;
+            }
+
             connection.Bind();
             return connection;
         }
@@ -46,11 +52,38 @@ internal static class LdapConnector
     }
 
     public static bool IsInvalidCredentials(LdapException ex) => ex.ErrorCode == InvalidCredentials;
+}
 
-    private static string Secret(ISecretStore secrets, string name) =>
-        secrets.Get(name) is { } bytes
-            ? Encoding.UTF8.GetString(bytes)
-            : throw new InvalidOperationException($"Geheimnis '{name}' fehlt im Secret-Store.");
+/// <summary>
+/// Art des Dienst-Binds für LDAP-Abfragen (Gruppen, Benutzer-Lookup). Sind beide Bind-Geheimnisse vorhanden, bindet die
+/// Web-App einfach mit ihnen; fehlen beide, bindet sie über Negotiate als eigenes Prozesskonto (App-Pool-gMSA, kein
+/// Kennwort, #37). Nur eines der beiden ist ein Konfigurationsfehler.
+/// </summary>
+/// <param name="AuthType">Bind-Verfahren.</param>
+/// <param name="Credential">Anmeldedaten beim einfachen Bind, sonst <c>null</c> (Prozesskonto).</param>
+public sealed record LdapServiceBind(AuthType AuthType, NetworkCredential? Credential)
+{
+    /// <summary>Bestimmt den Dienst-Bind aus dem Secret-Store.</summary>
+    /// <exception cref="InvalidOperationException">Nur eines der beiden Bind-Geheimnisse ist vorhanden.</exception>
+    public static LdapServiceBind Resolve(AuthOptions.LdapOptions ldap, ISecretStore secrets)
+    {
+        ArgumentNullException.ThrowIfNull(ldap);
+        ArgumentNullException.ThrowIfNull(secrets);
+        var user = secrets.Get(ldap.BindUserSecret);
+        var password = secrets.Get(ldap.BindPasswordSecret);
+        if (user is null && password is null)
+        {
+            return new LdapServiceBind(AuthType.Negotiate, null);
+        }
+
+        if (user is null || password is null)
+        {
+            var missing = user is null ? ldap.BindUserSecret : ldap.BindPasswordSecret;
+            throw new InvalidOperationException($"Geheimnis '{missing}' fehlt im Secret-Store (beide Bind-Geheimnisse oder keines).");
+        }
+
+        return new LdapServiceBind(AuthType.Basic, new NetworkCredential(Encoding.UTF8.GetString(user), Encoding.UTF8.GetString(password)));
+    }
 }
 
 /// <summary>

@@ -116,6 +116,13 @@ Describe 'Benutzerrechte (secedit)' {
         $sids | Should -Be @('S-1-5-32-544', 'S-1-5-21-1-2-3-1001')
     }
 
+    It 'löst Kontonamen aus dem Export in SIDs auf (secedit schreibt auflösbare Konten, z. B. gMSAs, mit Namen)' {
+        Mock Resolve-AccountNameToSid { if ($Name -eq 'sfam-w-fs1$') { 'S-1-5-21-1-2-3-2005' } else { $null } }
+        $lines = @('[Privilege Rights]', 'SeServiceLogonRight = sfam-w-fs1$,*S-1-5-80-0,unbekannt')
+        $sids = @(Get-UserRightSids -SeceditLines $lines -Right 'SeServiceLogonRight')
+        $sids | Should -Be @('S-1-5-21-1-2-3-2005', 'S-1-5-80-0', 'unbekannt')
+    }
+
     It 'liefert eine leere Liste für fehlende Rechte' {
         @(Get-UserRightSids -SeceditLines @('[Privilege Rights]') -Right 'SeServiceLogonRight') | Should -HaveCount 0
     }

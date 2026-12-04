@@ -18,16 +18,16 @@ BeforeAll {
         }
     }
 
-    # Vollständiger Lauf laut SmokeRunReplayTests (#49/#50): Ordner-Anlagen Inferred, Verschieben in den Unterordner
-    # als ein Move mit altem Pfad
+    # Vollständiger Lauf mit SACL nach #57 (ListDirectory auf Ordnern): auch Ordner-Anlagen Matched, Verschieben in
+    # den Unterordner als ein Move mit altem Pfad
     function New-GoodRun {
         $b = 'C:\Shares\freigabe\_smoke\20261022-151644'
         @(
-            (New-Row 1 'Create' $b -Attribution 'Inferred'),
+            (New-Row 1 'Create' $b),
             (New-Row 2 'Create' "$b\rauchtest.txt"),
             (New-Row 3 'Update' "$b\rauchtest.txt"),
             (New-Row 4 'Rename' "$b\rauchtest-umbenannt.txt" "$b\rauchtest.txt"),
-            (New-Row 5 'Create' "$b\ordner" -Attribution 'Inferred'),
+            (New-Row 5 'Create' "$b\ordner"),
             (New-Row 6 'Move' "$b\ordner\rauchtest-verschoben.txt" "$b\rauchtest-umbenannt.txt"),
             (New-Row 7 'Delete' "$b\ordner\rauchtest-verschoben.txt")
         )
@@ -133,7 +133,7 @@ Describe 'Get-SmokeExpectedRows' {
 }
 
 Describe 'Test-SmokeLedgerRows' {
-    It 'besteht bei einem vollständigen, zugeordneten Lauf (Ordner-Anlagen Inferred)' {
+    It 'besteht bei einem vollständigen, zugeordneten Lauf (auch Ordner-Anlagen Matched)' {
         $r = Test-SmokeLedgerRows -Rows (New-GoodRun) -RunId $script:RunId
         $r.Failures | Should -HaveCount 0
         $r.Passed | Should -BeTrue
@@ -141,11 +141,22 @@ Describe 'Test-SmokeLedgerRows' {
         $r.SubjectIds | Should -Be @(42)
     }
 
-    It 'besteht auch, wenn Ordner-Anlagen Matched sind' {
+    It 'meldet Ordner-Anlagen <State> (#57: ListDirectory-Eintrag der SACL fehlt)' -TestCases @(
+        @{ State = 'Inferred' }, @{ State = 'NoSubject' }
+    ) {
+        param($State)
         $rows = New-GoodRun
-        $rows[0].AttributionState = 'Matched'
-        $rows[4].AttributionState = 'Matched'
-        (Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId).Passed | Should -BeTrue
+        $rows[4].AttributionState = $State
+        $r = Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId
+        $r.Passed | Should -BeFalse
+        $r.Failures -join "`n" | Should -Match "Id 5.*$State"
+    }
+
+    It 'lässt mit -LegacyFolderAttribution Ordner-Anlagen Inferred zu (SACL vor #57)' {
+        $rows = New-GoodRun
+        $rows[0].AttributionState = 'Inferred'
+        $rows[4].AttributionState = 'Inferred'
+        (Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId -LegacyFolderAttribution).Passed | Should -BeTrue
     }
 
     It 'verlangt die Lauf-Id' {
@@ -180,8 +191,8 @@ Describe 'Test-SmokeLedgerRows' {
         $r.Failures -join "`n" | Should -Match 'Id 8'
     }
 
-    It 'besteht beim Lauf vom Testserver (Ordner-Anlagen NoSubject, Ids in Ingest-Reihenfolge)' {
-        $r = Test-SmokeLedgerRows -Rows (New-RealRun) -RunId $script:RunId
+    It 'besteht beim Lauf vom Testserver vor #57 (Ordner-Anlagen NoSubject, Ids in Ingest-Reihenfolge)' {
+        $r = Test-SmokeLedgerRows -Rows (New-RealRun) -RunId $script:RunId -LegacyFolderAttribution
         $r.Failures | Should -HaveCount 0
         $r.Passed | Should -BeTrue
         $r.SubjectIds | Should -Be @(42)
@@ -200,7 +211,7 @@ Describe 'Test-SmokeLedgerRows' {
     It 'meldet eine Ordner-Anlage nach dem Verschieben' {
         $rows = New-RealRun
         $rows[6].Timestamp = $script:T0.AddSeconds(13)
-        $r = Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId
+        $r = Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId -LegacyFolderAttribution
         $r.Passed | Should -BeFalse
         $r.Failures -join "`n" | Should -Match 'Zeitfolge.*Id 7.*Id 5'
     }
@@ -235,7 +246,7 @@ Describe 'Test-SmokeLedgerRows' {
     It 'nimmt NoSubject-Einträge von der SubjectId-Prüfung aus' {
         $rows = New-GoodRun
         $rows[0].AttributionState = 'NoSubject'; $rows[0].SubjectId = 1; $rows[0].ReservedSubject = 'UNKNOWN'
-        $r = Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId
+        $r = Test-SmokeLedgerRows -Rows $rows -RunId $script:RunId -LegacyFolderAttribution
         $r.Passed | Should -BeTrue
         $r.SubjectIds | Should -Be @(42)
     }
@@ -337,7 +348,7 @@ Describe 'Invoke-SmokeVerification' {
             '16|Delete|Matched|42||C:\S\_smoke\20261022-151644\ordner\rauchtest-verschoben.txt|NULL|2026-10-22T15:16:59.700',
             '17|Create|NoSubject|1|UNKNOWN|C:\S\_smoke\20261022-151644\ordner|NULL|2026-10-22T15:16:56.550')
         Mock Invoke-LedgerQuery { throw 'keine Datenbankabfrage erwartet' }
-        $r = Invoke-SmokeVerification -RunId $script:RunId -InputPath $file
+        $r = Invoke-SmokeVerification -RunId $script:RunId -InputPath $file -LegacyFolderAttribution
         $r.Passed | Should -BeTrue
     }
 

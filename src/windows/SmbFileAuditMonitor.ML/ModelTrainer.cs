@@ -1,120 +1,127 @@
 using System.Globalization;
 using Microsoft.ML;
-using SmbFileAuditMonitor.ML.Models;
-using SmbFileAuditMonitor.Shared.CollectionEngine;
+using Microsoft.ML.Trainers;
 
 namespace SmbFileAuditMonitor.ML;
 
 /// <summary>
-/// Modelltrainer (Spec Component 2 — Batch Training).
-/// Lädt historische Daten, trainiert Modelle, speichert sie als .zip-Dateien
-/// und verwaltet die Metadata in einer in-Memory-Struktur (in der Production
-/// wird dies durch eine Datenbanktabelle ersetzt).
+/// Training des Anomalie-Modells (Spec Component 2 „Batch training“): unüberwachtes Lernen des Normalverhaltens aus der
+/// Ledger-Historie mit <see cref="KMeansTrainer"/>: das Normalverhalten wird in Cluster zusammengefasst, der Rohscore eines
+/// Ereignisses ist der quadrierte Abstand zum nächsten Clusterzentrum im standardisierten Merkmalsraum. Damit fallen sowohl
+/// ungewöhnliche Kombinationen (Uhrzeit, Freigabe) als auch ungewöhnliche Größenordnungen (Serien) auf.
+/// Hinweis: <c>RandomizedPcaTrainer</c> (Spec-Vorschlag) wurde verworfen, weil sein normierter Rekonstruktionsfehler
+/// Ausreißer entlang der Hauptkomponenten – also gerade Massenserien – mit 0 bewertet (siehe docs/ml-guide.md).
+/// Deterministisch (fester Seed, ein Thread): gleiche Historie ergibt dasselbe Modell.
 /// </summary>
-public sealed class ModelTrainer(MlSettings settings, string workingDir) : IMlModelTrainer
+public sealed class ModelTrainer(MlSettings settings)
 {
-    private readonly Lock _modelsLock = new();
-    private readonly Dictionary<string, MlModelInfo?> _models = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Fester Seed für MLContext und Trainer (Reproduzierbarkeit).</summary>
+    public const int Seed = 20261202;
 
-    // Pfade zu den Modelldateien
-    private string RiskModelFile => Path.Combine(workingDir, settings.RiskModelPath);
-    private string AnomalyModelFile => Path.Combine(workingDir, settings.AnomalyModelPath);
-    private string UserProfileFile => Path.Combine(workingDir, settings.UserProfileModelPath);
-
-    /// <inheritdoc />
-    public async Task<MlModelInfo> TrainAnomalyModelAsync(CancellationToken ct)
-    {
-        // TODO: Integriere SsaSpikeDetector für zeitreihenbasierte Anomalienerkennung.
-        // Für die erste Iteration: speichere ein leeres Modell und markiere es als "Stale".
-        var info = new MlModelInfo(
-            Name: "Anomalienerkennung",
-            FilePath: AnomalyModelFile,
-            TrainedOn: DateTime.UtcNow,
-            Accuracy: 0.0,
-            IsActive: false);
-
-        lock (_modelsLock)
-            _models["Anomalienerkennung"] = info;
-
-        // Leere Modelldatei erstellen (Platzhalter)
-        await File.WriteAllBytesAsync(AnomalyModelFile, Array.Empty<byte>(), ct).ConfigureAwait(false);
-
-        return info;
-    }
-
-    /// <inheritdoc />
-    public async Task<MlModelInfo> TrainRiskClassifierAsync(CancellationToken ct)
-    {
-        // TODO: Lade historische beschriftete Daten aus der Datenbank und verwende
-        // SdcaMaximumEntropyMulticlassTrainer. Für die erste Iteration: leeres Modell.
-        // var trainingData = LoadTrainingSamples();
-        // var mlContext = new MLContext(seed: 42);
-        // var pipeline = mlContext.Translations.MapValueToKey("Label")
-        //     .Append(mlContext.MulticlassClassification.Trainers.SdcaMaximumEntropy(keyColumnName: "Label"));
-        // var model = mlContext.Transforms.Conversion.MapKeyToValue("PredictedLabel")
-        //     .AppendTo(pipeline).Fit(trainingData);
-
-        // Speichere ein Platzhalter-Modell
-        var info = new MlModelInfo(
-            Name: "Risikoklassifikation",
-            FilePath: RiskModelFile,
-            TrainedOn: DateTime.UtcNow,
-            Accuracy: 0.0,
-            IsActive: true);
-
-        lock (_modelsLock)
-            _models["Risikoklassifikation"] = info;
-
-        await File.WriteAllBytesAsync(RiskModelFile, Array.Empty<byte>(), ct).ConfigureAwait(false);
-
-        return info;
-    }
-
-    /// <inheritdoc />
-    public Task TrainUserProfilesAsync(CancellationToken ct)
-    {
-        // Benutzprofile werden inkrementell in UserProfiler aktualisiert.
-        // Diese Methode exportiert das aktuelle Profil-State als Modelldatei.
-        _ = ct;
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public async Task<MlModelInfo?> GetActiveModelInfoAsync(string modelName)
-    {
-        ArgumentNullException.ThrowIfNull(modelName);
-
-        lock (_modelsLock)
-        {
-            if (_models.TryGetValue(modelName, out var info) && info!.IsActive)
-                return info;
-
-            // Versuche, aus Datei zu laden (wenn vorhanden)
-            var filePath = modelName switch
-            {
-                "Anomalienerkennung" => AnomalyModelFile,
-                "Risikoklassifikation" => RiskModelFile,
-                _ => null,
-            };
-
-            if (filePath is not null && File.Exists(filePath))
-            {
-                return new MlModelInfo(
-                    Name: modelName,
-                    FilePath: filePath,
-                    TrainedOn: File.GetLastWriteTimeUtc(filePath),
-                    Accuracy: 0.0, // TODO: aus Meta-Daten laden
-                    IsActive: true);
-            }
-
-            return null;
-        }
-    }
+    /// <summary>Anzahl Cluster des Normalverhaltens.</summary>
+    public const int Clusters = 8;
 
     /// <summary>
-    /// Erstellt einen beschrifteten Trainingsdatensatz aus PendingAuditEvent-Daten.
-    /// Wird vom Risikoklassifikator verwendet, um historische Daten zu labeln.
+    /// Trainiert auf <paramref name="history"/>. Liefert null, wenn weniger als <see cref="MlSettings.MinTrainingEvents"/>
+    /// Ereignisse vorliegen (Kaltstart: die regelbasierte Basislinie bleibt aktiv).
     /// </summary>
-    internal static RiskClassifier.TrainingSample CreateTrainingSample(PendingAuditEvent evt) =>
-        RiskClassifier.CreateSample(evt);
+    public AnomalyModel? Train(IReadOnlyList<AuditActivity> history, DateTime trainedOn)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(history);
+        if (history.Count < Math.Max(1, settings.MinTrainingEvents))
+            return null;
+
+        var ordered = history.DistinctBy(a => a.EventId).OrderBy(a => a.Timestamp).ThenBy(a => a.EventId).ToList();
+        var extractor = new FeatureExtractor(settings);
+        var contexts = extractor.Extract(ordered, ordered);
+        var profiles = FeatureExtractor.BuildProfiles(ordered, contexts);
+        var vectors = ordered.Select((a, i) => FeatureExtractor.Vector(a, contexts[i], profiles)).ToList();
+
+        var ml = new MLContext(seed: Seed);
+        var data = ml.Data.LoadFromEnumerable(vectors.Select(v => new AnomalyModel.FeatureRow { Features = v }));
+        var pipeline = ml.Transforms.NormalizeMeanVariance(nameof(AnomalyModel.FeatureRow.Features))
+            .Append(ml.Clustering.Trainers.KMeans(new KMeansTrainer.Options
+            {
+                FeatureColumnName = nameof(AnomalyModel.FeatureRow.Features),
+                NumberOfClusters = Clusters,
+                InitializationAlgorithm = KMeansTrainer.InitializationAlgorithm.KMeansPlusPlus,
+                NumberOfThreads = 1,
+                MaximumNumberOfIterations = 100,
+            }));
+        var transformer = pipeline.Fit(data);
+
+        var raw = AnomalyModel.RawScores(ml, transformer, vectors);
+        var p50 = FeatureExtractor.Percentile(raw.Select(r => (double)r), 0.50);
+        var p99 = FeatureExtractor.Percentile(raw.Select(r => (double)r), 0.99);
+        var alerts = raw.Select((r, i) => Math.Max(RuleBaseline.Score(contexts[i], settings), AnomalyModel.Calibrate(r, p50, p99)))
+            .Count(s => s >= settings.AnomalyScoreThreshold);
+
+        var version = string.Create(CultureInfo.InvariantCulture,
+            $"kmeans-v1-{DateTime.SpecifyKind(trainedOn, DateTimeKind.Utc):yyyyMMdd'T'HHmm'Z'}-n{ordered.Count}");
+        var meta = new ModelMeta(
+            version,
+            DateTime.SpecifyKind(trainedOn, DateTimeKind.Utc),
+            ordered.Count,
+            alerts / (double)ordered.Count,
+            p50,
+            p99,
+            [.. profiles.Subjects.Values.OrderBy(p => p.SubjectId)],
+            profiles.Global);
+        return new AnomalyModel(ml, transformer, meta);
+    }
+}
+
+/// <summary>
+/// Bewertet Ereignisse: Score = Maximum aus regelbasierter Basislinie und (falls trainiert) kalibriertem Modellscore.
+/// Ohne Modell gilt <see cref="BaselineVersion"/>. Thread-sicher.
+/// </summary>
+public sealed class ActivityScorer
+{
+    /// <summary>Modellversion der reinen Basislinie (Kaltstart).</summary>
+    public const string BaselineVersion = "rules-v1";
+
+    private readonly MlSettings _settings;
+    private readonly AnomalyModel? _model;
+    private readonly FeatureExtractor _extractor;
+
+    /// <summary>Erzeugt den Bewerter; <paramref name="model"/> null = Basislinie.</summary>
+    public ActivityScorer(MlSettings settings, AnomalyModel? model)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        _model = model;
+        _extractor = new FeatureExtractor(settings);
+    }
+
+    /// <summary>Wert für <c>FileAuditEventScores.ModelVersion</c>.</summary>
+    public string ModelVersion => _model?.Version ?? BaselineVersion;
+
+    /// <summary>
+    /// Bewertet <paramref name="targets"/> in Reihenfolge. <paramref name="context"/> muss die Ereignisse derselben Subjekte im
+    /// Serienfenster vor den Zielen enthalten (Ziele selbst dürfen enthalten sein).
+    /// </summary>
+    public IReadOnlyList<ActivityScore> Score(IReadOnlyCollection<AuditActivity> context, IReadOnlyCollection<AuditActivity> targets)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(targets);
+        var list = targets as IReadOnlyList<AuditActivity> ?? [.. targets];
+        var contexts = _extractor.Extract(context, list);
+        var model = _model is null
+            ? null
+            : _model.Score([.. list.Select((a, i) => FeatureExtractor.Vector(a, contexts[i], _model.Profiles))]);
+
+        var result = new ActivityScore[list.Count];
+        for (var i = 0; i < list.Count; i++)
+        {
+            var score = RuleBaseline.Score(contexts[i], _settings);
+            if (model is not null)
+                score = Math.Max(score, model[i]);
+            score = Math.Round(score, 4);
+            var (level, suspicious) = RiskLevels.FromScore(score, _settings.AnomalyScoreThreshold);
+            result[i] = new ActivityScore(list[i].EventId, score, level, suspicious, ModelVersion);
+        }
+
+        return result;
+    }
 }

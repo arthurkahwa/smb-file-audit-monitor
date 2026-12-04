@@ -1,0 +1,97 @@
+@page
+@using SmbFileAuditMonitor.WebApp.Auth
+@{
+    ViewData["Title"] = "ML-Insights";
+    ViewData["Nav"] = "ml";
+    var canAct = User.IsInRole(AuthRoles.Admin) ? "true" : "false";
+}
+@* ML-Insights (Issue #33/#70, Spec Component 4 „ML intelligence summary page“): echte Bewertungen aus FileAuditEventScores.
+   Daten per REST (/api/ml/*), Diagramme mit Chart.js (cdnjs), Farben aus den Theme-Tokens; Werte nur per textContent. *@
+
+<link rel="stylesheet" href="~/css/security.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/ml.css" asp-append-version="true">
+
+<div class="page-head">
+  <h2>ML-Insights</h2>
+  <div class="ph-spacer"></div>
+  <label for="mlHours" class="c-sub">Zeitraum</label>
+  <select class="ctrl" id="mlHours">
+    <option value="24" selected>24 Stunden</option>
+    <option value="48">48 Stunden</option>
+    <option value="168">7 Tage</option>
+  </select>
+</div>
+
+<div id="errorBox" class="ev-error" role="alert" hidden></div>
+<div id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<div class="stats">
+  <div class="stat warn"><div class="k">Verdächtig heute</div><div class="v" id="mlSuspicious">—</div></div>
+  <div class="stat error"><div class="k">Hohes Risiko heute</div><div class="v" id="mlHighRisk">—</div></div>
+  <div class="stat total"><div class="k">Ereignisse heute</div><div class="v" id="mlToday">—</div></div>
+  <div class="stat info"><div class="k">Unbewertet</div><div class="v" id="mlBacklog">—</div></div>
+</div>
+
+<div class="ml-grid">
+  <section class="panel" aria-labelledby="trendHead">
+    <div class="ph" id="trendHead">Ereignisse je Stunde</div>
+    <div class="ml-chart"><canvas id="trendChart" role="img" aria-label="Ereignisse und verdächtige Ereignisse je Stunde"></canvas></div>
+  </section>
+  <section class="panel" aria-labelledby="anomalyHead">
+    <div class="ph" id="anomalyHead">Anomalie-Score je Stunde</div>
+    <div class="ml-chart"><canvas id="anomalyChart" role="img" aria-label="Mittlerer und maximaler Anomalie-Score je Stunde mit Schwellwert"></canvas></div>
+  </section>
+  <section class="panel" aria-labelledby="riskHead">
+    <div class="ph" id="riskHead">Risikostufen heute</div>
+    <div class="ml-chart"><canvas id="riskChart" role="img" aria-label="Verteilung der Risikostufen heute"></canvas></div>
+  </section>
+  <section class="panel" id="modelHealth" aria-labelledby="modelHead" data-can-act="@canAct">
+    <div class="ph" id="modelHead">Modellstatus</div>
+    <div class="sec-body">
+      <div class="kv">
+        <div><div class="pk">Modus</div><div class="pv" id="mhMode">–</div></div>
+        <div><div class="pk">Modellversion</div><div class="pv" id="mhVersion">–</div></div>
+        <div><div class="pk">Trainiert</div><div class="pv" id="mhTrained">–</div></div>
+        <div><div class="pk">Trainingsereignisse</div><div class="pv" id="mhCount">–</div></div>
+        <div><div class="pk">Alarmquote im Training</div><div class="pv" id="mhAlertRate">–</div></div>
+        <div><div class="pk">Schwellwert</div><div class="pv" id="mhThreshold">–</div></div>
+        <div><div class="pk">Letztes Training</div><div class="pv" id="mhOutcome">–</div></div>
+        <div><div class="pk">Nächstes Training</div><div class="pv" id="mhNext">–</div></div>
+        <div><div class="pk">Letzter Bewertungslauf</div><div class="pv" id="mhScoring">–</div></div>
+      </div>
+      <p class="sec-note">
+        „Basislinie“: regelbasierte Bewertung, solange weniger als <span id="mhMin">–</span> Ereignisse für ein Training vorliegen.
+        Scores sind Hinweise für die Prüfung, keine Entscheidungen über Personen.
+      </p>
+      <button type="button" class="ctrl" id="retrainBtn" hidden>Jetzt neu trainieren</button>
+    </div>
+  </section>
+</div>
+
+<div class="ml-grid">
+  <section class="panel" aria-labelledby="riskyHead">
+    <div class="ph" id="riskyHead">Auffälligste Ereignisse</div>
+    <table>
+      <caption class="sr-only">Ereignisse mit dem höchsten Anomalie-Score</caption>
+      <colgroup><col><col style="width:110px"><col style="width:104px"><col style="width:72px"></colgroup>
+      <thead><tr><th scope="col">Dateipfad</th><th scope="col">Pseudonym</th><th scope="col">Risiko</th><th scope="col" style="text-align:right">Score</th></tr></thead>
+      <tbody id="riskyRows"></tbody>
+    </table>
+    <div class="ev-empty" id="riskyEmpty" hidden>Noch keine bewerteten Ereignisse.</div>
+  </section>
+  <section class="panel" aria-labelledby="usersHead">
+    <div class="ph" id="usersHead">Pseudonyme mit verdächtigen Ereignissen</div>
+    <table>
+      <caption class="sr-only">Pseudonyme nach mittlerem Score ihrer verdächtigen Ereignisse</caption>
+      <colgroup><col><col style="width:120px"><col style="width:120px"></colgroup>
+      <thead><tr><th scope="col">Pseudonym</th><th scope="col" style="text-align:right">Verdächtig</th><th scope="col" style="text-align:right">Mittlerer Score</th></tr></thead>
+      <tbody id="userRows"></tbody>
+    </table>
+    <div class="ev-empty" id="usersEmpty" hidden>Keine verdächtigen Ereignisse.</div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
+        integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="~/js/ml.js" asp-append-version="true"></script>

@@ -29,6 +29,7 @@ public sealed class AuditMetrics : IDisposable
     private readonly Counter<long> _logical;
     private readonly Counter<long> _correlated;
     private readonly Counter<long> _directoryTimestampDropped;
+    private readonly Counter<long> _unpairedReadsDropped;
     private readonly Histogram<double> _sqlDuration;
     private readonly Histogram<int> _batchSize;
     private readonly Counter<long> _deadLetters;
@@ -38,6 +39,7 @@ public sealed class AuditMetrics : IDisposable
     private readonly Counter<long> _discrepancies;
     private Func<long>? _channelDepth;
     private Func<long>? _spoolDepth;
+    private Func<long>? _deadLetterBacklog;
 
     /// <summary>Erzeugt den Meter über <paramref name="factory"/> (DI) oder eigenständig.</summary>
     public AuditMetrics(IMeterFactory? factory = null)
@@ -49,6 +51,8 @@ public sealed class AuditMetrics : IDisposable
         _correlated = Meter.CreateCounter<long>("smbaudit.correlation.events", "{event}", "Korrelierte Ereignisse je AttributionState");
         _directoryTimestampDropped = Meter.CreateCounter<long>("smbaudit.correlation.directory_timestamp_dropped", "{event}",
             "Verworfene Änderungszeit-Meldungen auf Ordnern ohne Attribut-/ACL-Nachweis (#50)");
+        _unpairedReadsDropped = Meter.CreateCounter<long>("smbaudit.correlation.unpaired_reads_dropped", "{event}",
+            "Verworfene ungepaarte Lese-Ereignisse: Auflisten von Ordnern, Lesen ohne Lese-Überwachung (#57)");
         Meter.CreateObservableGauge("smbaudit.pipeline.channel.depth", ObserveChannel, "{event}", "Füllstand des Erfassungskanals");
         Meter.CreateObservableGauge("smbaudit.spool.depth", ObserveSpool, "{event}", "Einträge im durablen Spool");
         _sqlDuration = Meter.CreateHistogram<double>("smbaudit.sql.write.duration", "ms", "Dauer eines Ledger-Batch-Inserts");
@@ -58,6 +62,8 @@ public sealed class AuditMetrics : IDisposable
         _connections = Meter.CreateUpDownCounter<long>("smbaudit.signalr.connections", "{connection}", "Offene SignalR-Verbindungen");
         _scrub = Meter.CreateCounter<long>("smbaudit.scrub.events", "{event}", "Event-Log-Scrubber: verarbeitet/bereinigt");
         _discrepancies = Meter.CreateCounter<long>("smbaudit.reconciliation.discrepancies", "{event}", "Per Abgleich rekonstruierte Ereignisse");
+        Meter.CreateObservableGauge("smbaudit.deadletter.pending", ObserveDeadLetterBacklogValue, "{event}",
+            "Offene Dead-Letter (Status Pending) in der Ledger-Datenbank");
     }
 
     /// <summary>Der zugrunde liegende Meter.</summary>
@@ -69,6 +75,10 @@ public sealed class AuditMetrics : IDisposable
         _channelDepth = channelDepth ?? throw new ArgumentNullException(nameof(channelDepth));
         _spoolDepth = spoolDepth ?? throw new ArgumentNullException(nameof(spoolDepth));
     }
+
+    /// <summary>Quelle des Bestands offener Dead-Letter (Web-App, aus der Datenbank zwischengespeichert); negativ = unbekannt, kein Messwert.</summary>
+    public void ObserveDeadLetterBacklog(Func<long> pending) =>
+        _deadLetterBacklog = pending ?? throw new ArgumentNullException(nameof(pending));
 
     /// <summary>Ein erfasstes, an die Pipeline übergebenes Ereignis (#58); Tags nur Aktion und Attributionszustand.</summary>
     public void EventCaptured(string action, string attributionState) => _captured.Add(1,
@@ -87,6 +97,9 @@ public sealed class AuditMetrics : IDisposable
 
     /// <summary>Verworfene Änderungszeit-Meldungen auf Ordnern (#50).</summary>
     public void DirectoryTimestampDropped(long count) => _directoryTimestampDropped.Add(count);
+
+    /// <summary>Verworfene ungepaarte Lese-Ereignisse (#57).</summary>
+    public void UnpairedReadsDropped(long count) => _unpairedReadsDropped.Add(count);
 
     /// <summary>Ein korreliertes Ereignis.</summary>
     public void Correlated(string attributionState) => _correlated.Add(1, new KeyValuePair<string, object?>("attribution_state", attributionState));
@@ -123,6 +136,9 @@ public sealed class AuditMetrics : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => Meter.Dispose();
+
+    private IEnumerable<Measurement<long>> ObserveDeadLetterBacklogValue() =>
+        _deadLetterBacklog is { } f && f() is var v and >= 0 ? [new Measurement<long>(v)] : [];
 
     private IEnumerable<Measurement<long>> ObserveChannel() =>
         _channelDepth is { } f ? [new Measurement<long>(f())] : [];

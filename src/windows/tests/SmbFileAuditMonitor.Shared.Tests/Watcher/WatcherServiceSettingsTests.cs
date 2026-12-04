@@ -112,6 +112,22 @@ public sealed class WatcherServiceSettingsTests
         Assert.Throws<InvalidOperationException>(settings.Validate);
     }
 
+    [Theory]
+    [InlineData(10_000, 2_000, 1_000, 12_000)]
+    [InlineData(8_000, 500, 8_000, 8_500)]
+    [InlineData(750, 2_000, 8_000, 8_000)]
+    public void Nachlaufzeit_ReichtImmerUeberCoalescingUndKorrelationsfenster(int coalesceMs, int windowMs, int graceMs, int erwartet)
+    {
+        // #64: Der Coalescer hält FSW-Ereignisse bis zu einem Fenster zurück. Verfiele ein Security-Ereignis vorher,
+        // entstünde neben der FSW-Zeile eine zusätzliche NoFsEvent-Zeile
+        var settings = Valid();
+        settings.CollectionEngine.CoalesceWindowMs = coalesceMs;
+        settings.CollectionEngine.CorrelationWindowMs = windowMs;
+        settings.CollectionEngine.CorrelationGraceMs = graceMs;
+
+        Assert.Equal(new CorrelatorOptions(windowMs, erwartet), settings.ToCorrelatorOptions());
+    }
+
     [Fact]
     public void Validierung_GueltigeStandardwerte_WirftNicht() => Valid().Validate();
 
