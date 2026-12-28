@@ -38,7 +38,9 @@ public sealed partial class LedgerTailService(
             {
                 using var scope = scopes.CreateScope();
                 var tail = scope.ServiceProvider.GetRequiredService<ILedgerTail>();
-                var sent = await tailer.PollAsync(tail, PublishAsync, stoppingToken).ConfigureAwait(false);
+                var names = scope.ServiceProvider.GetRequiredService<Privacy.ISubjectNameLookup>();
+                var sent = await tailer.PollAsync(
+                    tail, (rows, ct) => PublishAsync(rows, names, ct), stoppingToken).ConfigureAwait(false);
                 failures = 0;
                 if (sent >= settings.BatchSize)
                 {
@@ -68,8 +70,10 @@ public sealed partial class LedgerTailService(
         }
     }
 
-    private async Task PublishAsync(IReadOnlyList<EventDto> rows, CancellationToken cancellationToken)
+    private async Task PublishAsync(IReadOnlyList<EventDto> batch, Privacy.ISubjectNameLookup names, CancellationToken cancellationToken)
     {
+        // Eine Namensabfrage je Batch; alle Hub-Clients sind Admin/Auditor und beim Verbindungsaufbau auditiert
+        var rows = await batch.WithNamesAsync(names, cancellationToken).ConfigureAwait(false);
         foreach (var row in rows)
         {
             await hub.Clients.Groups(AuditGroups.All, AuditGroups.Server(row.ServerId), AuditGroups.Share(row.ShareId))

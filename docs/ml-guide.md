@@ -43,7 +43,7 @@ Je Ereignis werden in einem gleitenden Fenster von `BurstWindowMinutes` (10) Min
 | Ereignisse im Fenster / (`BulkActivityThreshold` / 3 = 100), außerhalb der Geschäftszeit | × 0,95 (ab 79 Ereignissen verdächtig) |
 | Kontext: außerhalb Geschäftszeit 0,25 + destruktiv 0,15 + sensibel 0,2 | höchstens 0,6, also nie allein verdächtig |
 
-Der Score ist das Maximum der Zeilen. Eine Massenlöschung wird damit ab der 40. Löschung im Fenster verdächtig (0,76), ab der 48. kritisch.
+Der Score ist das Maximum der Zeilen. Die Basislinie ist absichtlich stufenlos am oberen Ende: Jede Serie über dem Schwellwert erhält denselben Wert (0,95). Sie unterscheidet nicht zwischen 100 und 10 000 Ereignissen; legitime Massenläufe (Generatoren) sind daher über 3.2 auszunehmen. Eine Massenlöschung wird damit ab der 40. Löschung im Fenster verdächtig (0,76), ab der 48. kritisch.
 
 ### 2.3 Trainiertes Modell (Modellversion `kmeans-v1-<Zeitpunkt>-n<Anzahl>`)
 
@@ -82,6 +82,15 @@ Ein ML.NET-Modell ist ausführbare Logik: Wer `model.zip` oder `meta.json` austa
 - Außerhalb von Windows (Mac-Workstation) wird das Verzeichnis mit Modus 0700 angelegt; offene Verzeichnisse und symbolische Links werden abgelehnt.
 - **Alte Scores** werden nach einem Neutraining nicht neu berechnet; `ModelVersion` je Zeile zeigt, welches Modell bewertet hat. Alte Scores löscht der Job `usp_PurgeOldScores` (90 Tage).
 - **Mehrere Web-App-Instanzen:** nicht vorgesehen. Jede Instanz würde eigenständig trainieren; Bewertungen bleiben durch das idempotente Einfügen korrekt.
+
+### 3.2 Test- und Generatorverkehr ausnehmen (`MlSettings:ExcludedPathSegments`, Issue #83)
+
+Lasttest-, Smoke- und Generatorläufe erzeugen gleichförmige Serien eines Subjekts (im Lab 720 000 Operationen, Smoke-Läufe mit mehreren Tausend Ereignissen in Minuten). Die Basislinie bewertet solche Serien zu Recht als Massenaktivität bzw. Massenlöschung (0,95, „Kritisch“), und beim Training würden sie als „Normalverhalten“ das Modell dominieren. Deshalb lassen sich Pfadsegmente konfigurieren, deren Verkehr ausgenommen ist:
+
+- Ein Ereignis gilt als ausgenommen, wenn ein Verzeichnissegment seines Pfads (ganzes Segment, ohne Groß-/Kleinschreibung) einem Eintrag entspricht, z. B. `["_smoke", "_lasttest"]` für `C:\Shares\folderwatcher\_lasttest\20261204-005615\b0479`. Teilwörter treffen nicht (`_lasttest2` bleibt bewertet).
+- Ausgenommene Ereignisse erhalten Score 0 (Low, nicht verdächtig), zählen nicht in die Serienzähler anderer Ereignisse desselben Subjekts und fließen nicht ins Training ein. Der Ausschluss wirkt in der Datenbankabfrage schon vor der Obergrenze `MaxTrainingEvents`, sodass Generatorverkehr das Trainingsfenster nicht füllt.
+- Standard: leer (keine Ausnahme). In der Produktion nicht setzen: Ein Angreifer, der unter einem ausgenommenen Ordnernamen arbeitet, bliebe unbewertet. Gedacht für Lab- und Testumgebungen mit eigenem Testordner.
+- Bereits geschriebene Bewertungen werden nicht rückwirkend geändert (keine Nachbewertung, siehe 3); die Ausnahme gilt für neue Ereignisse und das nächste Training. Alte Testbewertungen lassen sich im Lab bei Bedarf gezielt aus `FileAuditEventScores` entfernen und werden dann neu bewertet.
 
 ## 4. Manuelles Neutraining
 

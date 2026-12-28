@@ -301,11 +301,24 @@ SELECT COUNT(*) AS N FROM dbo.MonitoredServers WHERE MachineName <> @Machine AND
     if (-not $before -or $before.StartName -ne $after.StartName -or $before.State -ne $after.State) { $Changes.Add("Watcher-Dienst ($($after.StartName), $($after.State))") }
 }
 
+function Get-RequiredIisFeatures {
+    <# IIS-Features der Web-App; Web-WebSockets ist für den SignalR-Live-Feed nötig (#82), sonst fällt er auf Long Polling zurück. #>
+    return @('Web-Server', 'Web-Windows-Auth', 'Web-WebSockets', 'Web-Mgmt-Console')
+}
+
+function Test-NegotiateOffersWebSockets {
+    <# $true, wenn die SignalR-Negotiate-Antwort den Transport WebSockets anbietet. #>
+    param([string]$Json)
+    try { $o = $Json | ConvertFrom-Json -ErrorAction Stop } catch { return $false }
+    if (-not $o -or -not $o.PSObject.Properties['availableTransports']) { return $false }
+    return @($o.availableTransports | Where-Object { $_.transport -eq 'WebSockets' }).Count -gt 0
+}
+
 function Invoke-WebAppStep {
     param($Manifest, $Domain, $Cs, $Changes)
     Import-Module WebAdministration -ErrorAction Stop
     $w = $Manifest.WebApp
-    $features = @('Web-Server', 'Web-Windows-Auth', 'Web-Mgmt-Console')
+    $features = Get-RequiredIisFeatures
     $missing = @(Get-WindowsFeature -Name $features | Where-Object { -not $_.Installed } | ForEach-Object { $_.Name })
     if ($missing.Count -gt 0) { Install-WindowsFeature -Name $missing | Out-Null; $Changes.Add("Windows-Features: $($missing -join ', ')") }
     $ancm = Join-Path $env:ProgramFiles 'IIS\Asp.Net Core Module\V2\aspnetcorev2.dll'
@@ -399,6 +412,21 @@ function Invoke-SmokeCheck {
             catch { Start-Sleep -Seconds 5 }
         }
         if (-not $ready) { $errors.Add("$base/health/ready liefert nicht 200.") }
+        # #82: WebSocket-Protokoll von IIS und Transportangebot des SignalR-Hubs
+        $ws = Get-WindowsFeature -Name 'Web-WebSockets'
+        if (-not $ws -or -not $ws.Installed) { $errors.Add('IIS-Feature Web-WebSockets (WebSocket-Protokoll) ist nicht installiert.') }
+        else {
+            Write-Info 'IIS-Feature Web-WebSockets installiert'
+            try {
+                $neg = Invoke-WebRequest -Uri "$base/hubs/audit/negotiate?negotiateVersion=1" -Method Post -UseBasicParsing -UseDefaultCredentials -TimeoutSec 20
+                if (Test-NegotiateOffersWebSockets -Json ([string]$neg.Content)) { Write-Info 'Hub-Negotiate bietet WebSockets an' }
+                else { $errors.Add("$base/hubs/audit/negotiate bietet den Transport WebSockets nicht an.") }
+            }
+            catch {
+                # Der Hub verlangt die Auditor-Rolle; ohne sie ist nur die Feature-Prüfung aussagekräftig
+                Write-Info "Hub-Negotiate nicht prüfbar ($($_.Exception.Message)); Feature-Prüfung genügt."
+            }
+        }
         try {
             $null = Invoke-WebRequest -Uri "$base/" -UseBasicParsing -TimeoutSec 20 -MaximumRedirection 0
             $errors.Add("$base/ ist ohne Anmeldung erreichbar.")

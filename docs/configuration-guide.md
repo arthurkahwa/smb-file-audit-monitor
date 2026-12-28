@@ -74,6 +74,7 @@ Geheimnisse des Watchers (DPAPI, `%ProgramData%\SmbFileAuditMonitor\secrets`): `
 | `MlSettings:AnomalyScoreThreshold` | 0.75 | Schwellwert für „verdächtig“ (High/Critical) |
 | `MlSettings:ModelDirectory` | leer | Umgebungsunabhängig; leer = `%ProgramData%\SmbFileAuditMonitor\WebApp\ml-models` (Windows). Muss unter `%ProgramData%` liegen; die Web-App legt es mit geschützter ACL selbst an |
 | `MlSettings:EnableRealTimeScoring` | true | Bewertungsdienst der Web-App an/aus |
+| `MlSettings:ExcludedPathSegments` | leer | Pfadsegmente (ganze Segmente, ohne Groß-/Kleinschreibung), deren Verkehr nicht bewertet und nicht trainiert wird (Test-/Generatorordner, z. B. `["_smoke","_lasttest"]`); in der Produktion leer lassen, siehe `docs/ml-guide.md` 3.2 |
 | `Privacy:Retention:Enabled` | true | Täglicher Aufbewahrungslauf |
 | `Privacy:Retention:RetentionDays` | 1095 | Aufbewahrung der Betroffenendaten (3 Jahre) |
 | `Privacy:Retention:StartDelay` / `Interval` | 00:05:00 / 1.00:00:00 | Startverzögerung und Intervall |

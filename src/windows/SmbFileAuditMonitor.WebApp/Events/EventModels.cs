@@ -1,9 +1,10 @@
 namespace SmbFileAuditMonitor.WebApp.Events;
 
 /// <summary>
-/// Ledger-Zeile für Web und iPad. Enthält ausschließlich das Pseudonym <see cref="SubjectId"/>:
-/// Klaridentität (Benutzername, SID, Anzeigename) und Client-IP gehören nie in diese Projektion
-/// (Auflösung ist ein eigenes SecurityAuditor-Feature, Issue #29).
+/// Ledger-Zeile für Web und iPad. Das Ledger enthält ausschließlich das Pseudonym <see cref="SubjectId"/>;
+/// <see cref="SubjectName"/> wird erst beim Lesen aus <c>DataSubjects</c> aufgelöst (Nutzerentscheidung 2026-12-04, Issue #85)
+/// und nur an berechtigte Rollen (Admin/Auditor) ausgeliefert. Geschredderte oder unbekannte Subjekte tragen den Platzhalter
+/// „gelöschte Identität“. SID und Client-IP gehören nie in diese Projektion.
 /// <see cref="Id"/> ist die monoton steigende Ledger-Id und zugleich die Sequenz für Gap-Replay.
 /// </summary>
 public sealed record EventDto(
@@ -22,7 +23,11 @@ public sealed record EventDto(
     long SubjectId,
     string? RiskLevel,
     double? AnomalyScore,
-    bool? IsSuspicious);
+    bool? IsSuspicious,
+    string? SubjectName = null);
+
+/// <summary>Eintrag der Subjekt-Filterauswahl (Pseudonym und Anzeigename).</summary>
+public sealed record SubjectLookupItem(long Id, string Name);
 
 /// <summary>Validierter Filter einer Seitenabfrage. Zeiten sind UTC, <see cref="BeforeId"/> ist der Keyset-Cursor.</summary>
 public sealed record EventFilter(
@@ -63,3 +68,22 @@ public sealed record ReplayResult(string Status, IReadOnlyList<EventDto> Events,
 
 /// <summary>Anzeigeparameter des Ereignisprotokolls: Anomalie-Schwellwert als Bezugslinie (Spec 4b).</summary>
 public sealed record EventDisplayDto(double AnomalyScoreThreshold);
+
+/// <summary>Reichert Ereigniszeilen um den aufgelösten Klarnamen an (eine Batch-Abfrage je Aufruf).</summary>
+public static class EventNames
+{
+    /// <summary>Setzt <see cref="EventDto.SubjectName"/> für alle Zeilen.</summary>
+    public static async Task<IReadOnlyList<EventDto>> WithNamesAsync(
+        this IReadOnlyList<EventDto> rows, Privacy.ISubjectNameLookup lookup, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(lookup);
+        if (rows.Count == 0)
+        {
+            return rows;
+        }
+
+        var names = await lookup.GetAsync(rows.Select(r => r.SubjectId), ct).ConfigureAwait(false);
+        return rows.Select(r => r with { SubjectName = names[r.SubjectId] }).ToList();
+    }
+}

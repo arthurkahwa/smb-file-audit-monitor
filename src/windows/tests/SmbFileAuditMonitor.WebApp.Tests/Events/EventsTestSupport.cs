@@ -49,9 +49,9 @@ internal sealed class FakeLedger : IEventLogQuery, ILedgerTail
     public Task<long> GetMaxIdAsync(CancellationToken cancellationToken) =>
         Task.FromResult(_rows.Count == 0 ? 0 : _rows.Max(r => r.Id));
 
-    public static EventDto Row(long id, string action = "Create", int serverId = 1, int shareId = 1, string? risk = null) => new(
+    public static EventDto Row(long id, string action = "Create", int serverId = 1, int shareId = 1, string? risk = null, long subjectId = 42) => new(
         id, new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero).AddSeconds(id), action, $@"\\FS01\Finance\datei{id}.xlsx", false, null,
-        serverId, "FS01", shareId, "Finance", "Matched", 0.9, 42, risk, risk is null ? null : 0.8, risk is null ? null : true);
+        serverId, "FS01", shareId, "Finance", "Matched", 0.9, subjectId, risk, risk is null ? null : 0.8, risk is null ? null : true);
 }
 
 /// <summary>Testinstanz der WebApp mit Fake-Ledger statt SQL.</summary>

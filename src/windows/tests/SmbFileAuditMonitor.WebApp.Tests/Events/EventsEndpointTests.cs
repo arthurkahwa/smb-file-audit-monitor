@@ -123,7 +123,7 @@ public sealed class EventsEndpointTests
     }
 
     [Fact]
-    public async Task Antwort_enthaelt_nur_Pseudonym_keine_Klaridentitaet()
+    public async Task Antwort_enthaelt_Pseudonym_und_Klarnamen_aber_keine_SID_oder_IP()
     {
         var ledger = new FakeLedger().Add(FakeLedger.Row(1, risk: "High"));
         await using var app = EventsTestApp.Create(ledger);
@@ -132,7 +132,8 @@ public sealed class EventsEndpointTests
         var json = await client.GetStringAsync(new Uri("/api/events", UriKind.Relative));
         var lookups = await client.GetStringAsync(new Uri("/api/events/lookups", UriKind.Relative));
 
-        foreach (var forbidden in new[] { "userName", "sid", "displayName", "subjectKey", "clientIp" })
+        // Klarname (subjectName) ist gewollt (Issue #85); SID, Schlüssel und Client-IP bleiben draußen
+        foreach (var forbidden in new[] { "userName", "\"sid\"", "displayName", "subjectKey", "clientIp" })
         {
             Assert.DoesNotContain(forbidden, json, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(forbidden, lookups, StringComparison.OrdinalIgnoreCase);
@@ -143,7 +144,7 @@ public sealed class EventsEndpointTests
     }
 
     [Fact]
-    public void EventDto_hat_keine_Eigenschaft_fuer_Klaridentitaet()
+    public void EventDto_hat_nur_SubjectName_als_Klaridentitaet_keine_SID()
     {
         var names = typeof(EventDto).GetProperties().Select(p => p.Name).ToArray();
 

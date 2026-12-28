@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using SmbFileAuditMonitor.ML;
 using SmbFileAuditMonitor.Shared.Privacy;
+using SmbFileAuditMonitor.WebApp.Privacy;
 
 namespace SmbFileAuditMonitor.WebApp.Ml;
 
@@ -47,20 +48,31 @@ public static class MlEndpoints
         return Results.Ok(await query.GetAnomalyTimelineAsync(hours, http.RequestAborted).ConfigureAwait(false));
     }
 
-    private static async Task<IResult> GetTopRisky(IMlDashboardQuery query, [FromQuery] int limit, HttpContext http)
+    private static async Task<IResult> GetTopRisky(
+        IMlDashboardQuery query, ISubjectNameLookup names, IAppAuditLog audit, [FromQuery] int limit, HttpContext http)
     {
         NoStore(http);
         if (limit is <= 0 or > 100)
             return Invalid("limit muss zwischen 1 und 100 liegen.");
-        return Results.Ok(await query.GetTopRiskyAsync(limit, http.RequestAborted).ConfigureAwait(false));
+        var risky = await query.GetTopRiskyAsync(limit, http.RequestAborted).ConfigureAwait(false);
+        var resolved = await names.GetAsync(risky.Select(r => r.SubjectId), http.RequestAborted).ConfigureAwait(false);
+        // Ein Sammeleintrag je Anfrage; erst protokollieren, dann herausgeben (Issue #85)
+        await SubjectNameDisclosure.AuditAsync(
+            audit, http.User, "ml-top-risky", resolved.Count, http.Connection.RemoteIpAddress?.ToString(), http.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(risky.Select(r => r with { SubjectName = resolved[r.SubjectId] }).ToList());
     }
 
-    private static async Task<IResult> GetTopUsers(IMlDashboardQuery query, [FromQuery] int limit, HttpContext http)
+    private static async Task<IResult> GetTopUsers(
+        IMlDashboardQuery query, ISubjectNameLookup names, IAppAuditLog audit, [FromQuery] int limit, HttpContext http)
     {
         NoStore(http);
         if (limit is <= 0 or > 100)
             return Invalid("limit muss zwischen 1 und 100 liegen.");
-        return Results.Ok(await query.GetTopUsersAsync(limit, http.RequestAborted).ConfigureAwait(false));
+        var users = await query.GetTopUsersAsync(limit, http.RequestAborted).ConfigureAwait(false);
+        var resolved = await names.GetAsync(users.Select(u => u.SubjectId), http.RequestAborted).ConfigureAwait(false);
+        await SubjectNameDisclosure.AuditAsync(
+            audit, http.User, "ml-top-users", resolved.Count, http.Connection.RemoteIpAddress?.ToString(), http.RequestAborted).ConfigureAwait(false);
+        return Results.Ok(users.Select(u => u with { SubjectName = resolved[u.SubjectId] }).ToList());
     }
 
     private static IResult GetModelHealth(MlRuntimeState state, IOptionsMonitor<MlSettings> settings, HttpContext http)

@@ -66,6 +66,14 @@ public sealed class MlSettings
     /// <summary>Pfad-Stichwörter sensibler Verzeichnisse (ganze Pfadsegmente oder Teilwörter, ohne Groß-/Kleinschreibung).</summary>
     public List<string> SensitiveDirectoryKeywords { get; set; } = ["confidential", "hr", "payroll", "legal", "executive", "finance"];
 
+    /// <summary>
+    /// Pfadsegmente, deren Verkehr nicht bewertet und nicht trainiert wird (Test- und Generatorverkehr, z. B. Smoke- und Lasttestordner).
+    /// Ein Ereignis zählt als ausgenommen, wenn ein Verzeichnissegment seines Pfads (ohne Groß-/Kleinschreibung, ganzes Segment)
+    /// einem Eintrag entspricht. Ausgenommene Ereignisse erhalten Score 0 (Low), fließen nicht in die Serienzähler anderer Ereignisse
+    /// und nicht ins Training ein. Standard leer: keine Ausnahme (in der Produktion nicht setzen).
+    /// </summary>
+    public List<string> ExcludedPathSegments { get; set; } = [];
+
     /// <summary>Löst <see cref="TimeZoneId"/> auf; unbekannte Ids fallen auf die lokale Zeitzone des Hosts zurück.</summary>
     public TimeZoneInfo ResolveTimeZone()
     {

@@ -31,8 +31,8 @@
     </select></div>
   <div class="fld"><label for="f-from">Von</label><input id="f-from" type="datetime-local"></div>
   <div class="fld"><label for="f-to">Bis</label><input id="f-to" type="datetime-local"></div>
-  <div class="fld"><label for="f-subject">Subjekt-Id (Pseudonym)</label>
-    <input id="f-subject" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></div>
+  <div class="fld"><label for="f-subject">Benutzer</label>
+    <select id="f-subject"><option value="">Alle</option></select></div>
   <div class="fld act">
     <button type="submit" class="ctrl">Anwenden</button>
     <button type="reset" class="ctrl" id="resetBtn">Zurücksetzen</button>
@@ -50,7 +50,7 @@
     <colgroup><col style="width:150px"><col style="width:120px"><col><col style="width:90px"><col style="width:120px"><col style="width:80px"><col style="width:110px"><col style="width:100px"></colgroup>
     <thead><tr>
       <th scope="col">Zeit</th><th scope="col">Aktion</th><th scope="col">Dateipfad</th><th scope="col">Server</th>
-      <th scope="col">Freigabe</th><th scope="col">Subjekt</th><th scope="col">Zuordnung</th><th scope="col">Risiko</th>
+      <th scope="col">Freigabe</th><th scope="col">Benutzer</th><th scope="col">Zuordnung</th><th scope="col">Risiko</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>

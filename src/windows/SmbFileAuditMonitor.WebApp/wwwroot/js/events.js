@@ -76,7 +76,7 @@
     tr.appendChild(path);
     tr.appendChild(el('td', 'c-srv', ev.serverName));
     tr.appendChild(el('td', 'c-share', ev.shareName));
-    tr.appendChild(el('td', 'c-sub', '#' + ev.subjectId));
+    tr.appendChild(el('td', 'c-sub', subjectLabel(ev)));
     tr.appendChild(el('td', 'c-sub', ev.attributionState));
     tr.appendChild(riskCell);
 
@@ -88,6 +88,11 @@
     return tr;
   }
 
+  // Klarname (Nutzerentscheidung 2026-12-04, Issue #85); ohne aufgelösten Namen das Pseudonym
+  function subjectLabel(ev) {
+    return ev.subjectName ? ev.subjectName : '#' + ev.subjectId;
+  }
+
   function showDetail(ev, tr) {
     var prev = tbody.querySelector('tr.sel');
     if (prev) prev.classList.remove('sel');
@@ -97,7 +102,7 @@
     var pairs = [
       ['Ledger-Id', ev.id], ['Zeit (UTC)', ev.timestamp], ['Aktion', ev.action], ['Dateipfad', ev.filePath],
       ['Alter Pfad', ev.oldFilePath || '–'], ['Pfad gekürzt', ev.pathTruncated ? 'ja' : 'nein'],
-      ['Server', ev.serverName], ['Freigabe', ev.shareName], ['Subjekt-Id (Pseudonym)', ev.subjectId],
+      ['Server', ev.serverName], ['Freigabe', ev.shareName], ['Benutzer', subjectLabel(ev)], ['Subjekt-Id (Pseudonym)', ev.subjectId],
       ['Zuordnung', ev.attributionState], ['Konfidenz', ev.correlationConfidence],
       ['Risiko', ev.riskLevel || 'nicht bewertet'],
       ['Anomalie-Score', formatScore(ev.anomalyScore)],
@@ -250,6 +255,9 @@
 
   function loadLookups() {
     loadDisplay();
+    getJson('/api/events/subjects').then(function (list) {
+      fillSelect($('f-subject'), list);
+    }).catch(function () { /* ohne Namensliste bleibt nur „Alle“ */ });
     return getJson('/api/events/lookups').then(function (l) {
       fillSelect($('f-server'), l.servers);
       fillSelect($('f-share'), l.shares);

@@ -15,7 +15,7 @@ namespace SmbFileAuditMonitor.WebApp.Tests.Ml;
 public sealed class MlDashboardTests
 {
     [Fact]
-    public void MlDtos_Enthalten_Keine_Klaridentitaet()
+    public void MlDtos_Enthalten_nur_den_aufgeloesten_Namen_keine_SID()
     {
         var types = new[] { typeof(MlSummary), typeof(ServerSnapshot), typeof(TrendPoint), typeof(RiskyFile), typeof(TopUser) };
         foreach (var t in types)

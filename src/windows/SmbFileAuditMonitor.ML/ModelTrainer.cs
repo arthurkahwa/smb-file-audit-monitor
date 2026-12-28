@@ -29,6 +29,10 @@ public sealed class ModelTrainer(MlSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(history);
+        // Test-/Generatorverkehr (MlSettings.ExcludedPathSegments) lernt das Modell nicht als Normalverhalten
+        var filter = new TrafficFilter(settings);
+        if (!filter.IsEmpty)
+            history = [.. history.Where(a => !filter.IsExcluded(a))];
         if (history.Count < Math.Max(1, settings.MinTrainingEvents))
             return null;
 
@@ -84,6 +88,7 @@ public sealed class ActivityScorer
     private readonly MlSettings _settings;
     private readonly AnomalyModel? _model;
     private readonly FeatureExtractor _extractor;
+    private readonly TrafficFilter _filter;
 
     /// <summary>Erzeugt den Bewerter; <paramref name="model"/> null = Basislinie.</summary>
     public ActivityScorer(MlSettings settings, AnomalyModel? model)
@@ -92,6 +97,7 @@ public sealed class ActivityScorer
         _settings = settings;
         _model = model;
         _extractor = new FeatureExtractor(settings);
+        _filter = new TrafficFilter(settings);
     }
 
     /// <summary>Wert für <c>FileAuditEventScores.ModelVersion</c>.</summary>
@@ -105,21 +111,35 @@ public sealed class ActivityScorer
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(targets);
-        var list = targets as IReadOnlyList<AuditActivity> ?? [.. targets];
-        var contexts = _extractor.Extract(context, list);
-        var model = _model is null
+        var all = targets as IReadOnlyList<AuditActivity> ?? [.. targets];
+
+        // Ausgenommener Verkehr: Score 0, und er zählt nicht in die Serien anderer Ereignisse desselben Subjekts
+        var excluded = all.Select(_filter.IsExcluded).ToArray();
+        var list = _filter.IsEmpty ? all : [.. all.Where((_, i) => !excluded[i])];
+        var kept = _filter.IsEmpty ? context : [.. context.Where(a => !_filter.IsExcluded(a))];
+
+        var contexts = _extractor.Extract(kept, list);
+        var model = _model is null || list.Count == 0
             ? null
             : _model.Score([.. list.Select((a, i) => FeatureExtractor.Vector(a, contexts[i], _model.Profiles))]);
 
-        var result = new ActivityScore[list.Count];
-        for (var i = 0; i < list.Count; i++)
+        var result = new ActivityScore[all.Count];
+        var k = 0;
+        for (var i = 0; i < all.Count; i++)
         {
-            var score = RuleBaseline.Score(contexts[i], _settings);
+            if (excluded[i])
+            {
+                result[i] = new ActivityScore(all[i].EventId, 0.0, RiskLevels.Low, false, ModelVersion);
+                continue;
+            }
+
+            var score = RuleBaseline.Score(contexts[k], _settings);
             if (model is not null)
-                score = Math.Max(score, model[i]);
+                score = Math.Max(score, model[k]);
             score = Math.Round(score, 4);
             var (level, suspicious) = RiskLevels.FromScore(score, _settings.AnomalyScoreThreshold);
-            result[i] = new ActivityScore(list[i].EventId, score, level, suspicious, ModelVersion);
+            result[i] = new ActivityScore(all[i].EventId, score, level, suspicious, ModelVersion);
+            k++;
         }
 
         return result;

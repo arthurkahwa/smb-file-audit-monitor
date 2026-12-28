@@ -227,7 +227,7 @@
       '<td class="c-time">' + time + '</td>' +
       '<td>' + badge(evt.action) + '</td>' +
       '<td class="c-path">' + path + '</td>' +
-      '<td class="c-user">' + (evt.subjectId != null ? evt.subjectId : "—") + '</td>' +
+      '<td class="c-user">' + escapeHtml(evt.subjectName || (evt.subjectId != null ? "#" + evt.subjectId : "—")) + '</td>' +
       '<td>' + riskBadge(evt.riskLevel) + '</td>' +
       '<td class="score r-' + (evt.riskLevel || "Low") + '">' + score + '</td>';
 

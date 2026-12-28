@@ -49,6 +49,9 @@ internal static class TestApp
                 // Kein SQL im Test: das AppAuditLog landet im Speicher (lesbar über RecordingAuditLog)
                 services.RemoveAll<IAppAuditLog>();
                 services.AddSingleton<IAppAuditLog>(new RecordingAuditLog());
+                // Klarnamen-Auflösung (Issue #85) ohne SQL
+                services.RemoveAll<IDataSubjectAdminStore>();
+                services.AddSingleton<IDataSubjectAdminStore>(new StubSubjectStore());
                 // Sperrliste ohne SQL (Issue #71); einzelne Tests ersetzen die Ablage gezielt
                 services.RemoveAll<IJwtRevocationStore>();
                 services.AddSingleton<IJwtRevocationStore>(new InMemoryJwtRevocationStore());

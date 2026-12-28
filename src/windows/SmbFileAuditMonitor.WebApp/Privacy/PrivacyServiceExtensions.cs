@@ -33,6 +33,7 @@ public static class PrivacyServiceExtensions
         services.AddSingleton<IDataSubjectAdminStore>(new SqlDataSubjectAdminStore(connection));
         services.AddSingleton<IAppAuditLog>(new SqlAppAuditLog(connection));
         services.AddSingleton<SubjectIdentityResolver>();
+        services.AddScoped<ISubjectNameLookup, SubjectNameLookup>();
         services.AddHostedService<RetentionHostedService>();
         return services;
     }

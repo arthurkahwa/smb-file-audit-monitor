@@ -5,7 +5,7 @@ namespace SmbFileAuditMonitor.E2ETests.Infrastructure;
 /// <summary>
 /// Testdaten der lokalen Instanz: zwei Server (einer offline), zwei Freigaben, 30 Ledger-Ereignisse mit Scores,
 /// Dead-Letter-Einträge und Abgleichsläufe. Die Klaridentität der Subjekte (<see cref="ClearUserName"/>,
-/// <see cref="ClearDisplayName"/>) steht nur in <c>DataSubjects</c> und darf auf keiner Seite erscheinen (DSGVO).
+/// <see cref="ClearDisplayName"/>) steht nur in <c>DataSubjects</c>; Web-Konsole zeigt berechtigten Rollen den Anzeigenamen (Issue #85), nie SID oder Konto.
 /// </summary>
 internal sealed class SeedData(string connectionString)
 {

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SmbFileAuditMonitor.Shared.Privacy;
 using SmbFileAuditMonitor.WebApp.Auth;
+using SmbFileAuditMonitor.WebApp.Privacy;
 
 namespace SmbFileAuditMonitor.WebApp.Events;
 
@@ -15,10 +17,12 @@ public static class EventsEndpoints
         events.MapGet(string.Empty, GetPageAsync);
         events.MapGet("/lookups", GetLookupsAsync);
         events.MapGet("/display", GetDisplay);
+        events.MapGet("/subjects", GetSubjectsAsync);
         return app;
     }
 
-    private static async Task<IResult> GetPageAsync(HttpContext http, IEventLogQuery query, CancellationToken cancellationToken)
+    private static async Task<IResult> GetPageAsync(
+        HttpContext http, IEventLogQuery query, ISubjectNameLookup names, IAppAuditLog audit, CancellationToken cancellationToken)
     {
         if (!EventFilterParser.TryParse(http.Request.Query, out var filter, out var error))
         {
@@ -26,8 +30,28 @@ public static class EventsEndpoints
         }
 
         NoStore(http);
-        return Results.Ok(await query.GetPageAsync(filter!, cancellationToken).ConfigureAwait(false));
+        var page = await query.GetPageAsync(filter!, cancellationToken).ConfigureAwait(false);
+        var items = await page.Items.WithNamesAsync(names, cancellationToken).ConfigureAwait(false);
+        // Ein Sammeleintrag je Seite (nicht je Zeile); erst protokollieren, dann herausgeben
+        await SubjectNameDisclosure.AuditAsync(
+            audit, http.User, "events", items.Select(i => i.SubjectId).Distinct().Count(), http.Connection.RemoteIpAddress?.ToString(), cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Ok(page with { Items = items });
     }
+
+    /// <summary>Subjekt-Auswahl für den Filter: aktive Subjekte mit Klarnamen, ein Sammeleintrag im Audit.</summary>
+    private static async Task<IResult> GetSubjectsAsync(
+        HttpContext http, IDataSubjectAdminStore store, IAppAuditLog audit, CancellationToken cancellationToken)
+    {
+        NoStore(http);
+        var subjects = await store.ListActiveAsync(MaxSubjectChoices, cancellationToken).ConfigureAwait(false);
+        var items = subjects.Select(s => new SubjectLookupItem(s.Id, SubjectNames.Label(s))).ToList();
+        await SubjectNameDisclosure.AuditAsync(audit, http.User, "subjects", items.Count, http.Connection.RemoteIpAddress?.ToString(), cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Ok(items);
+    }
+
+    private const int MaxSubjectChoices = 2000;
 
     private static async Task<IResult> GetLookupsAsync(HttpContext http, IEventLogQuery query, CancellationToken cancellationToken)
     {

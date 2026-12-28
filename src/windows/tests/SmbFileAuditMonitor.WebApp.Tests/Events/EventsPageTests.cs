@@ -66,6 +66,20 @@ public sealed partial class EventsPageTests
     }
 
     [Fact]
+    public async Task Seiten_und_Skripte_zeigen_den_Klarnamen_statt_des_Pseudonyms()
+    {
+        var events = await GetAsync("/js/events.js");
+        var ml = await GetAsync("/js/ml.js");
+        var index = await GetAsync("/");
+
+        Assert.Contains("ev.subjectName", events, StringComparison.Ordinal);
+        Assert.Contains("/api/events/subjects", events, StringComparison.Ordinal);
+        Assert.Contains("r.subjectName", ml, StringComparison.Ordinal);
+        Assert.Contains("u.subjectName", ml, StringComparison.Ordinal);
+        Assert.Contains("evt.subjectName", index, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Seite_und_Skript_schreiben_keine_Daten_als_Html()
     {
         var html = await GetAsync("/Events");

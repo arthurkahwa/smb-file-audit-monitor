@@ -192,3 +192,28 @@ Describe 'New-RandomBase64Key' {
         $a | Should -Not -Be $b
     }
 }
+
+Describe 'Get-RequiredIisFeatures (#82)' {
+    It 'enthält das IIS-Feature WebSocket-Protokoll für den SignalR-Live-Feed' {
+        Get-RequiredIisFeatures | Should -Contain 'Web-WebSockets'
+    }
+    It 'enthält weiterhin Server, Windows-Authentifizierung und Verwaltungskonsole' {
+        Get-RequiredIisFeatures | Should -Contain 'Web-Server'
+        Get-RequiredIisFeatures | Should -Contain 'Web-Windows-Auth'
+        Get-RequiredIisFeatures | Should -Contain 'Web-Mgmt-Console'
+    }
+}
+
+Describe 'Test-NegotiateOffersWebSockets (#82)' {
+    It 'erkennt WebSockets in der Negotiate-Antwort (SignalR v1)' {
+        $json = '{"negotiateVersion":1,"connectionId":"a","connectionToken":"b","availableTransports":[{"transport":"WebSockets","transferFormats":["Text","Binary"]},{"transport":"ServerSentEvents","transferFormats":["Text"]},{"transport":"LongPolling","transferFormats":["Text","Binary"]}]}'
+        Test-NegotiateOffersWebSockets -Json $json | Should -BeTrue
+    }
+    It 'meldet false, wenn nur Fallback-Transporte angeboten werden' {
+        $json = '{"connectionId":"a","availableTransports":[{"transport":"ServerSentEvents","transferFormats":["Text"]},{"transport":"LongPolling","transferFormats":["Text","Binary"]}]}'
+        Test-NegotiateOffersWebSockets -Json $json | Should -BeFalse
+    }
+    It 'meldet false bei ungültigem JSON' {
+        Test-NegotiateOffersWebSockets -Json 'kein json' | Should -BeFalse
+    }
+}

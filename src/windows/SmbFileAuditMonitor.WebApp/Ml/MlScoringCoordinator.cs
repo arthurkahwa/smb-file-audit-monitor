@@ -204,7 +204,7 @@ public sealed partial class MlScoringCoordinator(
         string outcome;
         try
         {
-            var history = await store.GetTrainingHistoryAsync(now.UtcDateTime.AddDays(-Math.Max(1, options.TrainingWindowDays)), Math.Max(1, options.MaxTrainingEvents), ct)
+            var history = await store.GetTrainingHistoryAsync(now.UtcDateTime.AddDays(-Math.Max(1, options.TrainingWindowDays)), Math.Max(1, options.MaxTrainingEvents), [.. options.ExcludedPathSegments], ct)
                 .ConfigureAwait(false);
             var model = await Task.Run(() => new ModelTrainer(options).Train(history, now.UtcDateTime), ct).ConfigureAwait(false);
             if (model is null)

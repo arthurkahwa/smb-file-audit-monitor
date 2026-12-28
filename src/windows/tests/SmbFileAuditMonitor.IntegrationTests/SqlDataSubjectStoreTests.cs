@@ -23,6 +23,33 @@ public class SqlDataSubjectStoreTests(SqlServerFixture db)
     }
 
     [Fact]
+    public async Task GetMany_LiefertNurVorhandeneSubjekteInEinerAbfrage()
+    {
+        var admin = new SqlDataSubjectAdminStore(db.ConnectionString);
+        var a = await _sut.UpsertAsync(NewKey(), Identity(@"LAB\anna.many"), T0, CancellationToken.None);
+        var b = await _sut.UpsertAsync(NewKey(), Identity(@"LAB\ben.many"), T0, CancellationToken.None);
+
+        var many = await admin.GetManyAsync([a, b, long.MaxValue], CancellationToken.None);
+
+        Assert.Equal(2, many.Count);
+        Assert.Equal(@"LAB\anna.many", many[a].UserName);
+        Assert.False(many.ContainsKey(long.MaxValue));
+        Assert.Empty(await admin.GetManyAsync([], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ListActive_NennetAktiveSubjekteMitNamen()
+    {
+        var admin = new SqlDataSubjectAdminStore(db.ConnectionString);
+        var id = await _sut.UpsertAsync(NewKey(), Identity(@"LAB\carla.active"), T0, CancellationToken.None);
+
+        var list = await admin.ListActiveAsync(5000, CancellationToken.None);
+
+        Assert.Contains(list, s => s.Id == id && s.UserName == @"LAB\carla.active");
+        Assert.All(list, s => Assert.Null(s.ErasedOn));
+    }
+
+    [Fact]
     public async Task FindId_UnbekannterSchluessel_Null()
     {
         Assert.Null(await _sut.FindIdAsync(NewKey(), CancellationToken.None));

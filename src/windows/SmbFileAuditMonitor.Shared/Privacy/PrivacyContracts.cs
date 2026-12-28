@@ -66,6 +66,12 @@ public interface IDataSubjectAdminStore
     /// <summary>Subjekt samt Identität oder <c>null</c>.</summary>
     Task<SubjectRecord?> GetAsync(long subjectId, CancellationToken ct);
 
+    /// <summary>Mehrere Subjekte in einer Abfrage (Namensauflösung beim Lesen, Issue #85); unbekannte Ids fehlen im Ergebnis.</summary>
+    Task<IReadOnlyDictionary<long, SubjectRecord>> GetManyAsync(IReadOnlyCollection<long> subjectIds, CancellationToken ct);
+
+    /// <summary>Aktive (nicht geschredderte) Subjekte mit Namen, nach Anzeigename sortiert, für die Filterauswahl.</summary>
+    Task<IReadOnlyList<SubjectRecord>> ListActiveAsync(int limit, CancellationToken ct);
+
     /// <summary>Entfernt die Klaridentität (Crypto-Shred), sofern weder Legal Hold noch offener Antrag besteht.</summary>
     Task<ShredOutcome> ShredAsync(long subjectId, CancellationToken ct);
 

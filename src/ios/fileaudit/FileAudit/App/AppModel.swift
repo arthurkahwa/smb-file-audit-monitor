@@ -11,6 +11,8 @@ final class AppModel {
     let cache = OfflineCache.standard
     private(set) var feed: LiveFeedController?
     private(set) var lookups = EventLookups(servers: [], shares: [])
+    /// Benutzer-Auswahl für den Filter (Klarnamen); bewusst nicht im Offline-Speicher abgelegt.
+    private(set) var subjects: [SubjectLookupItem] = []
     /// Letzter bekannter Serverzustand (für den roten Hinweis „Server offline“).
     private(set) var servers: [ServerDto] = []
 
@@ -40,6 +42,7 @@ final class AppModel {
             // Jedes Sitzungsende (Abmelden, Ablauf, Widerruf) löscht die Audit-Daten auf dem Gerät (DSGVO).
             cache.clear()
             lookups = EventLookups(servers: [], shares: [])
+            subjects = []
             servers = []
             return
         }
@@ -61,6 +64,7 @@ final class AppModel {
         // Nie Daten einer früheren Sitzung übernehmen: nur der (benutzergebundene) Offline-Stand oder leer.
         lookups = cache.load(CacheKeys.lookups) ?? EventLookups(servers: [], shares: [])
         servers = cache.load(CacheKeys.servers) ?? []
+        subjects = []
 
         // Token-Erneuerung (minütliche Prüfung), Serverzustand alle 30 s, Feed-Puffer sichern.
         backgroundTask = Task { [weak self] in
@@ -81,6 +85,9 @@ final class AppModel {
         guard let fresh: EventLookups = try? await auth.fetchForCurrentSession({ try await $0.get("/api/events/lookups") }) else { return }
         lookups = fresh
         cache.save(fresh, as: CacheKeys.lookups)
+        if let names: [SubjectLookupItem] = try? await auth.fetchForCurrentSession({ try await $0.get("/api/events/subjects") }) {
+            subjects = names
+        }
     }
 
     func loadServers() async {

@@ -101,6 +101,10 @@ struct EventLogView: View {
                     Text("Alle Aktionen").tag(String?.none)
                     ForEach(Self.actions, id: \.self) { Text(Labels.action($0)).tag(String?.some($0)) }
                 }
+                Picker("Benutzer", selection: $query.subjectId) {
+                    Text("Alle Benutzer").tag(Int64?.none)
+                    ForEach(model.subjects) { Text($0.name).tag(Int64?.some($0.id)) }
+                }
                 Picker("Zuordnung", selection: $query.attribution) {
                     Text("Alle Zuordnungen").tag(String?.none)
                     ForEach(Self.attributions, id: \.self) { Text(Labels.attribution($0)).tag(String?.some($0)) }

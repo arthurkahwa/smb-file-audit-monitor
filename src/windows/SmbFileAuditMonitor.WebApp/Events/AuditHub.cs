@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
+using SmbFileAuditMonitor.Shared.Privacy;
 using SmbFileAuditMonitor.Shared.Telemetry;
 using SmbFileAuditMonitor.WebApp.Auth;
+using SmbFileAuditMonitor.WebApp.Privacy;
 
 namespace SmbFileAuditMonitor.WebApp.Events;
 
@@ -26,7 +28,13 @@ public static class AuditGroups
 /// Gruppen gehen bei einem Reconnect verloren: der Client abonniert nach <c>onreconnected</c> neu und ruft dann <c>Resume</c>.
 /// </summary>
 [Authorize(Policy = AuthPolicies.Auditor)]
-public sealed class AuditHub(ILedgerTail tail, IOptionsMonitor<EventFeedOptions> options, TimeProvider time, AuditMetrics metrics) : Hub
+public sealed class AuditHub(
+    ILedgerTail tail,
+    IOptionsMonitor<EventFeedOptions> options,
+    TimeProvider time,
+    AuditMetrics metrics,
+    ISubjectNameLookup names,
+    IAppAuditLog audit) : Hub
 {
     private const int MaxGroupsPerConnection = 64;
     private const string GroupsKey = "groups";
@@ -34,10 +42,13 @@ public sealed class AuditHub(ILedgerTail tail, IOptionsMonitor<EventFeedOptions>
     private readonly EventFeedOptions _options = options.CurrentValue.Normalized();
 
     /// <inheritdoc />
-    public override Task OnConnectedAsync()
+    public override async Task OnConnectedAsync()
     {
+        // Der Feed liefert Klarnamen: ein Eintrag je Verbindung (nicht je Zeile); scheitert er, kommt keine Verbindung zustande
+        await SubjectNameDisclosure.AuditFeedConnectAsync(
+            audit, Context.User, Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString(), Context.ConnectionAborted).ConfigureAwait(false);
         metrics.SignalRConnected();
-        return base.OnConnectedAsync();
+        await base.OnConnectedAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -74,7 +85,12 @@ public sealed class AuditHub(ILedgerTail tail, IOptionsMonitor<EventFeedOptions>
         }
 
         var visibleUntil = time.GetUtcNow().UtcDateTime.AddMilliseconds(-_options.SettleMs);
-        return await GapReplay.ReplayAsync(lastSeenId, tail, visibleUntil, _options.ReplayMax, Context.ConnectionAborted).ConfigureAwait(false);
+        var result = await GapReplay.ReplayAsync(lastSeenId, tail, visibleUntil, _options.ReplayMax, Context.ConnectionAborted).ConfigureAwait(false);
+        var named = await result.Events.WithNamesAsync(names, Context.ConnectionAborted).ConfigureAwait(false);
+        await SubjectNameDisclosure.AuditAsync(
+            audit, Context.User, "feed-resume", named.Select(e => e.SubjectId).Distinct().Count(),
+            Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString(), Context.ConnectionAborted).ConfigureAwait(false);
+        return result with { Events = named };
     }
 
     private static int RequireId(int id) => id >= 1 ? id : throw new HubException("Ungültige Kennung.");

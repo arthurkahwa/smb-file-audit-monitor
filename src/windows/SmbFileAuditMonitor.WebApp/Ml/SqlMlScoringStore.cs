@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using SmbFileAuditMonitor.ML;
@@ -21,8 +22,12 @@ public interface IMlScoringStore
     /// <summary>Ereignisse der Subjekte im Zeitraum (<paramref name="from"/>, <paramref name="to"/>] als Serienkontext.</summary>
     Task<IReadOnlyList<AuditActivity>> GetSubjectContextAsync(IReadOnlyCollection<long> subjectIds, DateTime from, DateTime to, CancellationToken ct);
 
-    /// <summary>Trainingshistorie ab <paramref name="from"/>, höchstens <paramref name="max"/> jüngste Ereignisse.</summary>
-    Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, CancellationToken ct);
+    /// <summary>
+    /// Trainingshistorie ab <paramref name="from"/>, höchstens <paramref name="max"/> jüngste Ereignisse. Ereignisse unter einem
+    /// der <paramref name="excludedPathSegments"/> (<see cref="MlSettings.ExcludedPathSegments"/>) werden schon vor der Obergrenze
+    /// ausgenommen, damit Generatorverkehr das Fenster nicht füllt.
+    /// </summary>
+    Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, IReadOnlyCollection<string> excludedPathSegments, CancellationToken ct);
 
     /// <summary>Fügt Bewertungen ein (idempotent: vorhandene Zeilen bleiben unverändert); liefert die Zahl neuer Zeilen.</summary>
     Task<int> InsertScoresAsync(IReadOnlyList<ActivityScore> scores, DateTime scoredOn, CancellationToken ct);
@@ -87,16 +92,34 @@ public sealed class SqlMlScoringStore(string connectionString) : IMlScoringStore
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, CancellationToken ct) =>
-        QueryAsync(
+    public Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, IReadOnlyCollection<string> excludedPathSegments, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(excludedPathSegments);
+        var parameters = new List<SqlParameter> { Int("@Max", max), Time("@From", from) };
+        var filter = new System.Text.StringBuilder();
+        var index = 0;
+        foreach (var segment in excludedPathSegments.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()))
+        {
+            // LIKE-Sonderzeichen (auch "_") maskieren; Segment mitten im Pfad oder als letztes Pfadsegment
+            var escaped = segment.Replace("!", "!!", StringComparison.Ordinal).Replace("%", "!%", StringComparison.Ordinal)
+                .Replace("_", "!_", StringComparison.Ordinal).Replace("[", "![", StringComparison.Ordinal);
+            filter.Append(CultureInfo.InvariantCulture,
+                $" AND e.FilePath NOT LIKE @Ex{index}Mid ESCAPE '!' AND e.FilePath NOT LIKE @Ex{index}End ESCAPE '!'");
+            parameters.Add(new SqlParameter($"@Ex{index}Mid", SqlDbType.NVarChar, 1100) { Value = $@"%\{escaped}\%" });
+            parameters.Add(new SqlParameter($"@Ex{index}End", SqlDbType.NVarChar, 1100) { Value = $@"%\{escaped}" });
+            index++;
+        }
+
+        return QueryAsync(
             $"""
             SELECT TOP (@Max) {Columns}
             FROM dbo.FileAuditEvents e
-            WHERE e.Timestamp >= @From
+            WHERE e.Timestamp >= @From{filter}
             ORDER BY e.Timestamp DESC, e.Id DESC
             """,
             ct,
-            Int("@Max", max), Time("@From", from));
+            [.. parameters]);
+    }
 
     /// <inheritdoc />
     public async Task<int> InsertScoresAsync(IReadOnlyList<ActivityScore> scores, DateTime scoredOn, CancellationToken ct)

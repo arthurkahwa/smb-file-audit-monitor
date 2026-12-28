@@ -96,6 +96,30 @@ public sealed class MlScoringStoreTests(SqlServerFixture db) : IAsyncLifetime, I
     }
 
     [Fact]
+    public async Task Trainingshistorie_nimmt_ausgenommene_Pfadsegmente_vor_der_Obergrenze_aus()
+    {
+        var normal = await InsertEventsAsync(3, "Update", TimeSpan.Zero, TimeSpan.FromMinutes(1));
+        var generator = new List<long>();
+        foreach (var path in new[] { @"C:\Shares\x\_lasttest\run\a.txt", @"C:\Shares\x\_LASTTEST", @"C:\Shares\x\_lasttest2\a.txt", @"C:\Shares\x\xlasttest\a.txt" })
+        {
+            generator.Add(await db.ScalarAsync<long>("""
+                INSERT INTO dbo.FileAuditEvents
+                    (FilePath, Action, SubjectId, Timestamp, MachineName, MonitoredShareId, MonitoredServerId, AttributionState, CorrelationConfidence, EventKey)
+                OUTPUT inserted.Id
+                VALUES (@p, N'Update', @s, @ts, N'FS01', @sh, @sv, N'Matched', 1.0, @k)
+                """,
+                ("@p", path), ("@s", _subject), ("@ts", _base.AddHours(2)), ("@sh", db.ShareId), ("@sv", db.ServerId), ("@k", Guid.NewGuid().ToString("N"))));
+        }
+
+        var store = new SqlMlScoringStore(_webapp);
+        var history = (await store.GetTrainingHistoryAsync(_base.AddMinutes(-1), 1000, ["_lasttest"], CancellationToken.None))
+            .Where(a => a.SubjectId == _subject).Select(a => a.EventId).ToList();
+
+        // _lasttest (Mitte und Ende, ohne Beachtung der Schreibweise) fällt weg; _lasttest2 und xlasttest bleiben (LIKE-Platzhalter "_" maskiert)
+        Assert.Equal(normal.Concat(generator.Skip(2)).Order(), history.Order());
+    }
+
+    [Fact]
     public async Task Modellmetadaten_haben_genau_ein_aktives_Modell()
     {
         var store = new SqlMlScoringStore(_webapp);

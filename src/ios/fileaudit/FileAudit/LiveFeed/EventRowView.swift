@@ -1,7 +1,7 @@
 import FileAuditCore
 import SwiftUI
 
-/// Ereigniszeile: linker Rand in Risikofarbe, Zeit, Aktion, Pfad, Server/Freigabe, Pseudonym, Risiko.
+/// Ereigniszeile: linker Rand in Risikofarbe, Zeit, Aktion, Pfad, Server/Freigabe, Benutzer (Klarname), Risiko.
 struct EventRowView: View {
     let event: EventDto
 
@@ -24,7 +24,7 @@ struct EventRowView: View {
                         .foregroundStyle(Palette.text.color)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text("\(event.serverName) · \(event.shareName) · Subjekt \(event.subjectId)")
+                    Text("\(event.serverName) · \(event.shareName) · \(event.subjectLabel)")
                         .font(.dataSmall)
                         .foregroundStyle(Palette.muted.color)
                         .lineLimit(1)
@@ -54,7 +54,8 @@ struct EventDetailView: View {
             if let old = event.oldFilePath { row("Vorheriger Pfad", old) }
             row("Server", event.serverName)
             row("Freigabe", event.shareName)
-            row("Subjekt (Pseudonym)", "\(event.subjectId)")
+            row("Benutzer", event.subjectLabel)
+            row("Subjekt-Id (Pseudonym)", "\(event.subjectId)")
             row("Zuordnung", "\(Labels.attribution(event.attributionState)) · \(event.correlationConfidence.formatted(.percent.precision(.fractionLength(0))))")
             row("Risiko", event.riskLevel.map(Labels.risk) ?? "nicht bewertet")
             if let score = event.anomalyScore { row("Anomalie-Score", score.formatted(.number.precision(.fractionLength(3)))) }

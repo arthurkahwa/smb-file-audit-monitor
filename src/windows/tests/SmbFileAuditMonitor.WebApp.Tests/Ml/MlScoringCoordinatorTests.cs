@@ -157,6 +157,28 @@ public sealed class MlScoringCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Generatorverkehr_verdraengt_das_Trainingsfenster_nicht()
+    {
+        // 21 Werktage Normalbetrieb (ca. 2 000+ Ereignisse je Woche), dazu eine große, jüngere Generatorserie, die bei
+        // MaxTrainingEvents sonst alle normalen Ereignisse aus dem Fenster drängt
+        for (var d = 1; d <= 21; d++)
+            _store.Add(Workday(Now.UtcDateTime.Date.AddDays(-d), subjects: 10, seed: d));
+        var normalCount = _store.Events.Count;
+        _store.Add(Enumerable.Range(0, 30_000).Select(i => new AuditActivity(
+            8_000_000 + i, 99, 1, i % 3 == 0 ? "Delete" : "Update", $@"C:\Shares\x\_lasttest\run\b{i}", Now.UtcDateTime.AddHours(-3).AddMilliseconds(i * 100))));
+        var settings = Settings();
+        settings.MaxTrainingEvents = normalCount + 1000;
+        settings.ExcludedPathSegments = ["_lasttest"];
+        var coordinator = Coordinator(settings);
+
+        await coordinator.InitializeAsync(CancellationToken.None);
+        await coordinator.RunCycleAsync(CancellationToken.None);
+
+        var model = Assert.Single(_store.Models);
+        Assert.Equal(normalCount, model.TrainingEventCount);
+    }
+
+    [Fact]
     public async Task Training_speichert_versioniertes_Modell_und_bewertet_damit_neue_Ereignisse()
     {
         for (var d = 1; d <= 21; d++)
@@ -333,8 +355,11 @@ public sealed class MlScoringCoordinatorTests : IDisposable
         public Task<IReadOnlyList<AuditActivity>> GetSubjectContextAsync(IReadOnlyCollection<long> subjectIds, DateTime from, DateTime to, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<AuditActivity>>([.. Events.Where(e => subjectIds.Contains(e.SubjectId) && e.Timestamp > from && e.Timestamp <= to)]);
 
-        public Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<AuditActivity>>([.. Events.Where(e => e.Timestamp >= from).OrderByDescending(e => e.Timestamp).Take(max)]);
+        /// <summary>Wie die SQL-Implementierung: Ausnahmen wirken vor der Obergrenze der jüngsten Ereignisse.</summary>
+        public Task<IReadOnlyList<AuditActivity>> GetTrainingHistoryAsync(DateTime from, int max, IReadOnlyCollection<string> excludedPathSegments, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<AuditActivity>>([.. Events
+                .Where(e => e.Timestamp >= from && !e.FilePath.Split('\\').SkipLast(1).Any(seg => excludedPathSegments.Contains(seg, StringComparer.OrdinalIgnoreCase)))
+                .OrderByDescending(e => e.Timestamp).Take(max)]);
 
         public Task<int> InsertScoresAsync(IReadOnlyList<ActivityScore> scores, DateTime scoredOn, CancellationToken ct)
         {

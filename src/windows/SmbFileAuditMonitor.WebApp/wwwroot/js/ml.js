@@ -1,7 +1,7 @@
 // ml.js – ML-Insights (Issue #33/#70, Spec Component 4 „ML intelligence summary page“).
 // Lädt /api/ml/* alle 60 Sekunden, zeichnet die Diagramme mit Chart.js und nimmt alle Farben aus den Theme-Tokens
 // (theme.css). Beim Wechsel hell/dunkel werden die Diagramme mit den neuen Tokens neu gezeichnet.
-// Werte gelangen nur per textContent ins DOM; Pseudonyme (SubjectId) werden nie aufgelöst.
+// Werte gelangen nur per textContent ins DOM; die API liefert den Klarnamen (Issue #85), ohne Namen das Pseudonym.
 (function () {
   'use strict';
 
@@ -140,7 +140,7 @@
       var tr = document.createElement('tr');
       tr.className = 'row lvl-' + (r.riskLevel || 'Low');
       cell(tr, r.filePath, 'c-path');
-      cell(tr, '#' + r.subjectId, 'c-user');
+      cell(tr, r.subjectName || '#' + r.subjectId, 'c-user');
       cell(tr, badge(r.riskLevel));
       cell(tr, r.score.toFixed(2), 'score r-' + (r.riskLevel || 'Low')).style.textAlign = 'right';
       body.appendChild(tr);
@@ -153,7 +153,7 @@
     body.replaceChildren();
     rows.forEach(function (u) {
       var tr = document.createElement('tr');
-      cell(tr, '#' + u.subjectId, 'c-user');
+      cell(tr, u.subjectName || '#' + u.subjectId, 'c-user');
       cell(tr, de.format(u.count)).style.textAlign = 'right';
       cell(tr, u.avgScore.toFixed(2)).style.textAlign = 'right';
       body.appendChild(tr);

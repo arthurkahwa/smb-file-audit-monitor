@@ -9,6 +9,16 @@ Dieser Leitfaden beschreibt, was das System technisch tut, und enthält Vorlagen
 - Protokolle, Dead-Letter-Daten, Spool und Fehlermeldungen dürfen keine Klaridentität enthalten (Entscheidung „Identity leak remediation“ in `DECISIONS.md`). Der lokale Identitätspuffer des Watchers ist mit AES-256 verschlüsselt (`Privacy.PendingIdentityKey`).
 - `AppAuditLog`: Verwaltungsaktionen der Web-App, ohne Klaridentität im Detail.
 
+## 1a. Klarnamen in Web-Konsole und iPad-App (Nutzerentscheidung 2026-12-04, Issue #85)
+
+Web-Konsole und iPad-App zeigen berechtigten Rollen (`FileAuditAdmins`, `SecurityAuditors`) überall, wo ein Subjekt erscheint (Ereignisprotokoll, Live-Feed, Filter, ML-Insights), den Klarnamen: Anzeigename, sonst `DOMÄNE\Konto`. Das ist eine **namentliche Überwachung von Beschäftigten**, keine anonyme Auswertung mehr.
+
+- Die Speicherung bleibt pseudonymisiert: Das Ledger enthält nur `SubjectId`, die Klaridentität nur `DataSubjects` (3 Jahre, danach Crypto-Shred). Namen werden erst beim Lesen aufgelöst (ein Batch-Lookup je Anfrage); `EventDto`, SignalR-Nutzlasten und ML-Antworten tragen dafür das Feld `subjectName`.
+- Geschredderte oder unbekannte Subjekte zeigen den Platzhalter „gelöschte Identität“. Nach dem Shred verschwindet der Name also auch aus allen Ansichten.
+- Protokollierung: Jede Herausgabe von Namen steht im `AppAuditLog` als **ein Sammeleintrag** (`IdentitiesDisclosed`, Kontext und Anzahl der Subjekte, nie Namen) je Seitenabruf, je Filterliste, je ML-Abruf, je Gap-Replay und je Live-Feed-Verbindung, nicht je Zeile. Der Eintrag wird vor der Herausgabe geschrieben; scheitert er, gibt es keine Namen. Die gezielte Einzelauflösung (`POST /api/privacy/subjects/{id}/resolve`) bleibt davon unberührt.
+- Anwendungslogs, Dead-Letter-Nutzlasten und Spool enthalten weiterhin keine Klaridentität.
+- **Vor Produktivbetrieb erforderlich:** Beteiligung von Betriebsrat bzw. Personalvertretung (Betriebsvereinbarung zur Leistungs- und Verhaltenskontrolle) und eine abgeschlossene DPIA (Abschnitt 3); das Informationsschreiben (Abschnitt 5) muss die namentliche Einsicht benennen. Ohne diese Schritte darf das System nicht mit Klarnamen produktiv betrieben werden.
+
 ## 2. Rechtsgrundlage und Abwägung
 
 Die Entscheidung des Projekts (`DECISIONS.md`): berechtigtes Interesse bzw. rechtliche Verpflichtung statt Einwilligung, weil eine Einwilligung im Beschäftigungsverhältnis nicht freiwillig wäre. Das Interesse (Nachvollziehbarkeit von Dateizugriffen, Schutz vor Manipulation und Datenabfluss) ist gegen die Interessen der Beschäftigten abzuwägen. Vorlage der Abwägung:
@@ -47,7 +57,7 @@ Auszufüllen und vor dem Betrieb zu unterschreiben.
 
 ## 5. Informationsschreiben an Beschäftigte (Art. 13 und 14), Vorlage
 
-Inhalte, die enthalten sein müssen: Verantwortlicher und Kontakt; Zweck und Rechtsgrundlage; welche Daten erfasst werden (Dateiname, Aktion, Zeit, Benutzerkonto als Pseudonym); wer sie einsehen darf; Aufbewahrungsdauer; Rechte (Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch, Beschwerde bei der Aufsichtsbehörde); Hinweis, dass keine automatisierte Einzelentscheidung stattfindet und ML-Bewertungen nur als Hinweis für Prüfer dienen. Das Schreiben ist vor Inbetriebnahme zu verteilen.
+Inhalte, die enthalten sein müssen: Verantwortlicher und Kontakt; Zweck und Rechtsgrundlage; welche Daten erfasst werden (Dateiname, Aktion, Zeit, Benutzerkonto; in Web-Konsole und iPad im Klartext für berechtigte Rollen, gespeichert pseudonym); wer sie einsehen darf; Aufbewahrungsdauer; Rechte (Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch, Beschwerde bei der Aufsichtsbehörde); Hinweis, dass keine automatisierte Einzelentscheidung stattfindet und ML-Bewertungen nur als Hinweis für Prüfer dienen. Das Schreiben ist vor Inbetriebnahme zu verteilen.
 
 Betriebsrat: Laut Spec besteht im Unternehmen keiner, § 87 BetrVG ist dort deshalb nicht anwendbar, und das Informationsschreiben tritt an die Stelle der Mitbestimmung. Sollte ein Betriebsrat entstehen, ist der Betrieb neu zu bewerten; mögliche Optionen sind eine nur aggregierte oder eingeschränkte Auswertung.
 

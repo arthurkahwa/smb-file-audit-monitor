@@ -23,10 +23,10 @@ public sealed record ServerSnapshot(int Id, string Name, long EventCount, long S
 public sealed record TrendPoint(DateTimeOffset Hour, long Total, long Suspicious, long HighRisk);
 
 /// <summary>Zeile für <c>GET /api/ml/top-risky</c> – Ereignisse mit dem höchsten Anomalie-Score.</summary>
-public sealed record RiskyFile(string FilePath, long SubjectId, double Score, string? RiskLevel);
+public sealed record RiskyFile(string FilePath, long SubjectId, double Score, string? RiskLevel, string? SubjectName = null);
 
 /// <summary>Zeile für <c>GET /api/ml/top-users</c> – Pseudonyme mit verdächtigen Ereignissen, nach mittlerem Score.</summary>
-public sealed record TopUser(long SubjectId, long Count, double AvgScore);
+public sealed record TopUser(long SubjectId, long Count, double AvgScore, string? SubjectName = null);
 
 /// <summary>Zeile für <c>GET /api/ml/anomaly-timeline</c> – Anomalie-Score je Stunde (nur bewertete Ereignisse).</summary>
 public sealed record AnomalyPoint(DateTimeOffset Hour, double AvgScore, double MaxScore, long Scored);

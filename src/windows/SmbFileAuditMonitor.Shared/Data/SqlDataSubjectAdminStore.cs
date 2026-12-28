@@ -29,6 +29,46 @@ public sealed class SqlDataSubjectAdminStore(string connectionString) : IDataSub
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, SubjectRecord>> GetManyAsync(IReadOnlyCollection<long> subjectIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(subjectIds);
+        var result = new Dictionary<long, SubjectRecord>();
+        if (subjectIds.Count == 0)
+            return result;
+
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        // Ids als JSON-Array: ein parametrisierter Aufruf, unabhängig von der Anzahl (kein Parameterlimit)
+        await using var cmd = new SqlCommand(
+            SelectSubject + " WHERE Id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@Ids))", connection);
+        cmd.Parameters.Add("@Ids", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(subjectIds);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var record = MapSubject(reader);
+            result[record.Id] = record;
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SubjectRecord>> ListActiveAsync(int limit, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(
+            "SELECT TOP (@Limit) Id, UserName, DisplayName, Sid, FirstSeen, LastSeen, LegalHold, ErasedOn FROM dbo.DataSubjects"
+            + " WHERE ErasedOn IS NULL AND (UserName IS NOT NULL OR DisplayName IS NOT NULL)"
+            + " ORDER BY COALESCE(DisplayName, UserName), Id",
+            connection);
+        cmd.Parameters.Add("@Limit", SqlDbType.Int).Value = Math.Clamp(limit, 1, 5000);
+        var list = new List<SubjectRecord>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(MapSubject(reader));
+        return list;
+    }
+
+    /// <inheritdoc />
     public async Task<ShredOutcome> ShredAsync(long subjectId, CancellationToken ct)
     {
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
@@ -101,15 +141,21 @@ public sealed class SqlDataSubjectAdminStore(string connectionString) : IDataSub
         return connection;
     }
 
+    private const string SelectSubject =
+        "SELECT Id, UserName, DisplayName, Sid, FirstSeen, LastSeen, LegalHold, ErasedOn FROM dbo.DataSubjects";
+
     private static async Task<SubjectRecord?> ReadSubjectAsync(SqlConnection connection, long id, CancellationToken ct)
     {
-        await using var cmd = new SqlCommand(
-            "SELECT Id, UserName, DisplayName, Sid, FirstSeen, LastSeen, LegalHold, ErasedOn FROM dbo.DataSubjects WHERE Id = @Id",
-            connection);
+        await using var cmd = new SqlCommand(SelectSubject + " WHERE Id = @Id", connection);
         cmd.Parameters.Add("@Id", SqlDbType.BigInt).Value = id;
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             return null;
+        return MapSubject(reader);
+    }
+
+    private static SubjectRecord MapSubject(SqlDataReader reader)
+    {
         return new SubjectRecord(
             reader.GetInt64(0),
             reader.IsDBNull(1) ? null : reader.GetString(1),

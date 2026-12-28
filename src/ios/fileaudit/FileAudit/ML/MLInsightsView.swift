@@ -179,13 +179,13 @@ struct MLInsightsView: View {
 
     private func usersCard(_ users: [TopUser], threshold: Double?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            MicroLabel("Auffälligste Subjekte (Pseudonym, Ø-Score)")
+            MicroLabel("Auffälligste Benutzer (Ø-Score)")
             if users.isEmpty {
                 Text("Noch keine Bewertungen.").font(.callout).foregroundStyle(Palette.muted.color).frame(height: 200)
             } else {
                 Chart {
                     ForEach(users) { user in
-                        BarMark(x: .value("Score", user.avgScore), y: .value("Subjekt", "#\(user.subjectId)"))
+                        BarMark(x: .value("Score", user.avgScore), y: .value("Benutzer", user.subjectLabel))
                             .foregroundStyle(scoreColor(user.avgScore, threshold: threshold))
                             .annotation(position: .trailing) {
                                 Text(user.avgScore.formatted(.number.precision(.fractionLength(2)))).font(.dataSmall)
@@ -216,7 +216,7 @@ struct MLInsightsView: View {
                     RoundedRectangle(cornerRadius: 1).fill(Semantics.riskEdge(file.riskLevel)?.color ?? .clear).frame(width: 3)
                     Text(file.filePath).font(.data).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text("Subjekt \(file.subjectId)").font(.dataSmall).foregroundStyle(Palette.muted.color)
+                    Text(file.subjectLabel).font(.dataSmall).foregroundStyle(Palette.muted.color)
                     Text(file.score.formatted(.number.precision(.fractionLength(2)))).font(.data).monospacedDigit()
                     RiskBadge(level: file.riskLevel)
                 }

@@ -36,6 +36,13 @@ internal sealed class FakeSubjectAdminStore : IDataSubjectAdminStore
     public Task<SubjectRecord?> GetAsync(long subjectId, CancellationToken ct) =>
         Task.FromResult(Subjects.GetValueOrDefault(subjectId));
 
+    public Task<IReadOnlyDictionary<long, SubjectRecord>> GetManyAsync(IReadOnlyCollection<long> subjectIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<long, SubjectRecord>>(
+            Subjects.Where(kv => subjectIds.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    public Task<IReadOnlyList<SubjectRecord>> ListActiveAsync(int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<SubjectRecord>>(Subjects.Values.Where(s => s.ErasedOn is null).Take(limit).ToList());
+
     public Task<ShredOutcome> ShredAsync(long subjectId, CancellationToken ct)
     {
         ShredCalls.Add(subjectId);

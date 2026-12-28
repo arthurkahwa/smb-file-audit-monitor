@@ -187,6 +187,11 @@ public class SqlPrivacyTests(SqlServerFixture db)
     {
         public Task<SubjectRecord?> GetAsync(long subjectId, CancellationToken ct) => inner.GetAsync(subjectId, ct);
 
+        public Task<IReadOnlyDictionary<long, SubjectRecord>> GetManyAsync(IReadOnlyCollection<long> subjectIds, CancellationToken ct) =>
+            inner.GetManyAsync(subjectIds, ct);
+
+        public Task<IReadOnlyList<SubjectRecord>> ListActiveAsync(int limit, CancellationToken ct) => inner.ListActiveAsync(limit, ct);
+
         public Task<ShredOutcome> ShredAsync(long subjectId, CancellationToken ct) => inner.ShredAsync(subjectId, ct);
 
         public async Task<IReadOnlyList<long>> ListShredEligibleAsync(int retentionDays, CancellationToken ct) =>

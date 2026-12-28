@@ -4,7 +4,7 @@ using Xunit.Abstractions;
 
 namespace SmbFileAuditMonitor.E2ETests.Console;
 
-/// <summary>Ereignisprotokoll: Liste, Details, Filter, Live-Aktualisierung und Pseudonymisierung.</summary>
+/// <summary>Ereignisprotokoll: Liste, Details, Filter, Live-Aktualisierung und Klarnamen (ohne SID).</summary>
 [Collection(ConsoleCollection.Name)]
 public class EventLogTests(ConsoleTarget target, ITestOutputHelper output) : ConsoleTestBase(target, output)
 {
@@ -45,16 +45,17 @@ public class EventLogTests(ConsoleTarget target, ITestOutputHelper output) : Con
     }
 
     [SkippableFact]
-    public async Task Keine_Klaridentitaet_auf_der_Seite()
+    public async Task Klarname_statt_Pseudonym_aber_keine_SID_auf_der_Seite()
     {
+        // Nutzerentscheidung 2026-12-04 (Issue #85): berechtigte Rollen sehen den Klarnamen; SID und Konto bleiben draußen
         Skip.If(Target.IsRemote, "Nur lokal: die Testdaten kennen die Klaridentität.");
         var page = await OpenEventsAsync();
         await page.Locator("#rows tr").First.ClickAsync();
         var html = await page.ContentAsync();
-        Assert.DoesNotContain(SeedData.ClearUserName, html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(SeedData.ClearDisplayName, html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(SeedData.ClearSid, html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("#" + Target.Seed!.SubjectId, await page.Locator("#rows").InnerTextAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain(SeedData.ClearUserName, html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SeedData.ClearDisplayName, await page.Locator("#rows").InnerTextAsync(), StringComparison.Ordinal);
+        Assert.Contains(SeedData.ClearDisplayName, await page.Locator("#detailBody").InnerTextAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

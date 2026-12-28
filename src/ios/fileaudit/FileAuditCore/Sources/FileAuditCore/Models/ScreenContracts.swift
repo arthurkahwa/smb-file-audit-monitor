@@ -205,15 +205,21 @@ public struct RiskyFile: Codable, Sendable, Hashable, Identifiable {
     public let subjectId: Int64
     public let score: Double
     public let riskLevel: String?
+    public let subjectName: String?
     public var id: String { "\(filePath)|\(subjectId)" }
+    /// Klarname für die Anzeige, sonst Pseudonym.
+    public var subjectLabel: String { subjectDisplay(name: subjectName, id: subjectId) }
 }
 
-/// `GET /api/ml/top-users?limit=` – nur Pseudonyme.
+/// `GET /api/ml/top-users?limit=` – Pseudonym und aufgelöster Klarname.
 public struct TopUser: Codable, Sendable, Hashable, Identifiable {
     public let subjectId: Int64
     public let count: Int64
     public let avgScore: Double
+    public let subjectName: String?
     public var id: Int64 { subjectId }
+    /// Klarname für die Anzeige, sonst Pseudonym.
+    public var subjectLabel: String { subjectDisplay(name: subjectName, id: subjectId) }
 }
 
 /// `GET /api/events/display`.
